@@ -1,0 +1,5 @@
+{
+  "keycloakUrl": "http://localhost:8081",
+  "realm": "bid-takeoff",
+  "clientId": "bta-web"
+}

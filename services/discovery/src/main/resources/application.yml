@@ -1,0 +1,21 @@
+server:
+  port: 8761
+
+spring:
+  application:
+    name: discovery
+
+eureka:
+  client:
+    # A single registry node: it has no peers to register with or copy from.
+    register-with-eureka: false
+    fetch-registry: false
+  server:
+    # Local stack: when a container stops, drop it from the registry instead of protecting it.
+    enable-self-preservation: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

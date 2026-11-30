@@ -1,0 +1,130 @@
+# The whole stack, for local use: docker compose up --build
+#
+#   http://localhost:4200   the app (log in as estimator / estimator)
+#   http://localhost:8080   gateway (the only way in to the services)
+#   http://localhost:8761   Eureka dashboard: which services are registered
+#   http://localhost:8081   Keycloak (admin / admin)
+#   http://localhost:15672  RabbitMQ management (bta / bta-dev-password)
+#
+# Every password here is a development default. None of this is a production configuration.
+
+x-service-env: &service-env
+  EUREKA_URL: http://discovery:8761/eureka
+  # The browser logs in through localhost:8081, so that is the issuer written into tokens.
+  KEYCLOAK_ISSUER: http://localhost:8081/realms/bid-takeoff
+  # Services fetch the signing keys over the compose network instead.
+  KEYCLOAK_JWKS: http://keycloak:8080/realms/bid-takeoff/protocol/openid-connect/certs
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: bta
+      POSTGRES_PASSWORD: bta-dev-password
+      POSTGRES_DB: bta
+    ports: ["5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bta -d bta"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: bta
+      RABBITMQ_DEFAULT_PASS: bta-dev-password
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports: ["8081:8080"]
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+
+  discovery:
+    build:
+      context: .
+      args: { MODULE: discovery }
+    ports: ["8761:8761"]
+
+  gateway:
+    build:
+      context: .
+      args: { MODULE: gateway }
+    environment: *service-env
+    ports: ["8080:8080"]
+    depends_on: [discovery, keycloak]
+
+  ingestion-service:
+    build:
+      context: .
+      args: { MODULE: ingestion-service }
+    environment: *service-env
+    depends_on:
+      discovery:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  extraction-service:
+    build:
+      context: .
+      args: { MODULE: extraction-service }
+    environment: *service-env
+    depends_on:
+      discovery:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  search-service:
+    build:
+      context: .
+      args: { MODULE: search-service }
+    environment: *service-env
+    depends_on:
+      discovery:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  sync-service:
+    build:
+      context: .
+      args: { MODULE: sync-service }
+    environment: *service-env
+    depends_on:
+      discovery:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    ports: ["4200:80"]
+    depends_on: [gateway]
+
+volumes:
+  postgres-data:

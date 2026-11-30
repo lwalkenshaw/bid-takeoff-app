@@ -1,0 +1,6 @@
+.git
+**/target
+**/node_modules
+web/dist
+web/.angular
+data

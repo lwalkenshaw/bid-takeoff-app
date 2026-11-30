@@ -1,0 +1,36 @@
+<header class="topbar">
+  <span class="brand"><span class="brand-mark">BTA</span> Bid Takeoff</span>
+  <span class="spacer"></span>
+  @if (user(); as u) {
+    <span class="who">{{ u.name }}</span>
+    <button type="button" class="btn" (click)="logout()">Log out</button>
+  }
+</header>
+
+<main>
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Services</h2>
+      <button type="button" class="btn" [disabled]="checking()" (click)="check()">
+        {{ checking() ? 'Checking…' : 'Check again' }}
+      </button>
+    </div>
+    <p class="muted">
+      Each row is a call from this page, through the gateway, to a service found in the registry, with your token checked
+      on the way.
+    </p>
+    <ul class="services">
+      @for (service of services; track service.key) {
+        @let status = statuses()[service.key];
+        <li>
+          <span class="dot" [class]="'dot-' + (status?.state ?? 'pending')"></span>
+          <span class="name">{{ service.label }}</span>
+          <span class="muted">{{ service.does }}</span>
+          <span class="detail">{{ status?.detail ?? 'Checking…' }}</span>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <router-outlet />
+</main>

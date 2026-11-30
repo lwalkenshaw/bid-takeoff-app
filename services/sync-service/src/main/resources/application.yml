@@ -1,0 +1,26 @@
+server:
+  port: 8104
+
+spring:
+  application:
+    name: sync-service
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    # Containers find each other by address, not by the random container hostname.
+    prefer-ip-address: true
+
+app:
+  security:
+    # The issuer is what the browser saw when it logged in; the keys are fetched internally.
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
+    jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

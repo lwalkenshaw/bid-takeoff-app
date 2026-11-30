@@ -1,0 +1,94 @@
+# Three independent jobs on every push and pull request:
+#   backend  compiles and tests every Spring module
+#   web      tests and builds the Angular app
+#   stack    builds every image, starts the whole compose stack and runs the smoke test against it
+# No job needs a secret: nothing here calls a model or an external API.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  # Needed only to post a failure summary as a commit comment (scripts/ci-report.sh).
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Compile and test
+        run: |
+          set -o pipefail
+          mvn -B -ntp verify 2>&1 | tee backend.log
+      - name: Report failure
+        if: failure()
+        run: ./scripts/ci-report.sh "backend (mvn verify)" backend.log
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install, test and build
+        run: |
+          set -o pipefail
+          { npm ci && npm test -- --watch=false && npm run build; } 2>&1 | tee web.log
+      - name: Report failure
+        if: failure()
+        run: ../scripts/ci-report.sh "web (ng test, ng build)" web.log
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          set -o pipefail
+          docker compose build 2>&1 | tee stack.log
+      - name: Start the stack
+        run: |
+          set -o pipefail
+          docker compose up -d 2>&1 | tee -a stack.log
+      - name: Smoke test
+        run: |
+          set -o pipefail
+          ./scripts/smoke-test.sh 2>&1 | tee -a stack.log
+      - name: Collect container logs
+        if: failure()
+        run: |
+          {
+            echo "--- docker compose ps ---"; docker compose ps -a
+            for s in keycloak discovery gateway ingestion-service extraction-service search-service sync-service web; do
+              echo "--- $s (last 40 lines) ---"; docker compose logs --no-color --tail=40 "$s" 2>&1
+            done
+          } >> stack.log
+      - name: Report failure
+        if: failure()
+        run: ./scripts/ci-report.sh "stack (compose build, up, smoke test)" stack.log
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

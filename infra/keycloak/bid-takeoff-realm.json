@@ -1,0 +1,64 @@
+{
+  "realm": "bid-takeoff",
+  "displayName": "Bid Takeoff",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "estimator", "description": "Reviews and approves takeoffs" }
+    ]
+  },
+  "users": [
+    {
+      "username": "estimator",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "estimator@example.com",
+      "firstName": "Sam",
+      "lastName": "Estimator",
+      "credentials": [{ "type": "password", "value": "estimator", "temporary": false }],
+      "realmRoles": ["estimator"]
+    },
+    {
+      "username": "viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "viewer@example.com",
+      "firstName": "Val",
+      "lastName": "Viewer",
+      "credentials": [{ "type": "password", "value": "viewer", "temporary": false }],
+      "realmRoles": []
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "bta-web",
+      "name": "Bid Takeoff web app",
+      "description": "The Angular app. Public client: authorization code flow with PKCE, no secret in the browser.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:4200/*"],
+      "webOrigins": ["http://localhost:4200"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    },
+    {
+      "clientId": "bta-cli",
+      "name": "Bid Takeoff command line",
+      "description": "For the smoke test and curl: gets a token with a username and password. Local development only.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false
+    }
+  ]
+}

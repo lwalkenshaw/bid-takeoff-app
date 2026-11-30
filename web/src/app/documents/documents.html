@@ -1,0 +1,72 @@
+<section class="panel">
+  <div class="panel-head">
+    <h2>Documents</h2>
+    <label class="btn" [class.disabled]="uploading()">
+      {{ uploading() ? 'Uploading…' : 'Upload a bid PDF' }}
+      <input type="file" accept="application/pdf" hidden [disabled]="uploading()" (change)="onFile($event)" />
+    </label>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (documents().length === 0) {
+    <p class="muted">Nothing uploaded yet. Try the two files in the repository's <code>samples</code> folder.</p>
+  } @else {
+    <table>
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Uploaded</th>
+          <th>By</th>
+          <th>Pages</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (document of documents(); track document.id) {
+          <tr class="clickable" [class.selected]="selected()?.id === document.id" (click)="open(document)">
+            <td>{{ document.filename }}</td>
+            <td>{{ document.uploadedAt | date: 'd MMM, HH:mm' }}</td>
+            <td>{{ document.uploadedBy }}</td>
+            <td>{{ document.status === 'READY' ? document.pageCount : '–' }}</td>
+            <td>
+              <span class="pill" [class]="'pill-' + document.status.toLowerCase()">{{ document.status.toLowerCase() }}</span>
+              @if (document.error) {
+                <span class="muted"> {{ document.error }}</span>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</section>
+
+@if (selected(); as document) {
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{{ document.filename }}</h2>
+      <div class="tabs">
+        @for (p of document.pages; track p.page) {
+          <button type="button" class="tab" [class.active]="p.page === page()" (click)="page.set(p.page)">
+            p{{ p.page }}{{ p.method === 'OCR' ? ' · scan' : '' }}
+          </button>
+        }
+      </div>
+    </div>
+    @if (currentPage(); as p) {
+      @if (p.method === 'OCR') {
+        <p class="muted">
+          Read by OCR. Confidence {{ p.ocrConfidence }}% after cleaning the image, {{ p.rawOcrConfidence }}% before.
+        </p>
+      } @else {
+        <p class="muted">Read from the PDF's own text layer.</p>
+      }
+      <pre class="page-text">{{ p.text }}</pre>
+    } @else {
+      <p class="muted">{{ document.status === 'FAILED' ? document.error : 'No pages yet.' }}</p>
+    }
+  </section>
+}

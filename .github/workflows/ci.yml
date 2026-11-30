@@ -31,6 +31,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+      # The PDF reader tests run against the real binaries; they skip where these are missing.
+      - name: Install PDF and OCR tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr
       - name: Compile and test
         run: |
           set -o pipefail

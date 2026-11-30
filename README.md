@@ -5,8 +5,8 @@ This is the Angular and Spring Cloud version of
 [bid-takeoff-assistant](https://github.com/lwalkenshaw/bid-takeoff-assistant), split into services
 behind a gateway, with login through Keycloak.
 
-**Status: the platform skeleton is in place; the features are being ported one service at a time.**
-See [Roadmap](#roadmap) for what works today.
+**Status: being ported one service at a time.** The platform and document ingestion work today;
+see [Roadmap](#roadmap) for the rest.
 
 ## Run it
 
@@ -16,7 +16,8 @@ Requirements: Docker. Nothing else.
 docker compose up --build
 ```
 
-Then open http://localhost:4200 and log in as `estimator` / `estimator`.
+Then open http://localhost:4200, log in as `estimator` / `estimator`, and upload the two PDFs in
+`samples/`. One has a text layer; the other is a noisy scan that goes through OCR.
 
 | Address | What it is |
 |---|---|
@@ -77,6 +78,21 @@ flowchart LR
 - **No CORS.** nginx serves the app and proxies `/api` on the same origin.
 - **One schema per service** in one Postgres instance: cheap to run locally, and each service
   still owns its tables.
+- **Transactional outbox.** When a document's pages have been read, the `document.ingested` event is
+  written to an outbox table in the same transaction that marks the document ready. A separate
+  publisher relays outbox rows to RabbitMQ and retries until the broker accepts them. So an event
+  exists if and only if the change happened, even if the broker is down or the service dies
+  between the two. Delivery is at-least-once: each message carries the event id, and consumers
+  ignore ids they have already handled. The publisher locks rows with `SKIP LOCKED`, so two
+  instances of the service never send the same event at the same moment.
+- **Events carry the page text.** Services that react to a new document need nothing more from
+  ingestion: no call back, and no service-to-service credentials.
+- **Uploads are identified by content.** The document id is derived from the file's hash, so
+  uploading the same file twice returns the same document and does no new work. The file type is
+  checked on its bytes, not its name.
+- **OCR runs twice.** A scanned page is read as rendered and again after a median filter and
+  threshold remove scanner speckle. The more confident reading is kept and both scores are stored.
+  On the sample scan, cleaning lifts Tesseract's confidence from 66% to 75%.
 
 ## Tests
 
@@ -86,13 +102,18 @@ cd web && npm test              # Angular
 ./scripts/smoke-test.sh         # against a running stack
 ```
 
-CI runs all three on every push: it builds every image, starts the whole stack and logs in through
-Keycloak before calling each service through the gateway.
+CI runs all three on every push: it builds every image, starts the whole stack, logs in through
+Keycloak, calls each service through the gateway, and uploads both sample PDFs to check that one is
+read from its text layer and the other by OCR.
+
+Service tests run against a real Postgres started by Testcontainers, so they need Docker. The PDF
+reader tests use the real `poppler-utils` and `tesseract-ocr` binaries and skip where those are not
+installed.
 
 ## Roadmap
 
 - [x] Gateway, registry, four service shells, Keycloak login, Angular shell, full compose stack
-- [ ] Ingestion: upload, text layer, OCR for scans
+- [x] Ingestion: upload, text layer, OCR for scans, `document.ingested` through a transactional outbox
 - [ ] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code
 - [ ] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
 - [ ] Sync: idempotent posting with retries, signed webhooks

@@ -15,6 +15,14 @@ x-service-env: &service-env
   # Services fetch the signing keys over the compose network instead.
   KEYCLOAK_JWKS: http://keycloak:8080/realms/bid-takeoff/protocol/openid-connect/certs
 
+x-data-env: &data-env
+  DB_URL: jdbc:postgresql://postgres:5432/bta
+  DB_USER: bta
+  DB_PASSWORD: bta-dev-password
+  RABBIT_HOST: rabbitmq
+  RABBIT_USER: bta
+  RABBIT_PASSWORD: bta-dev-password
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -72,8 +80,14 @@ services:
   ingestion-service:
     build:
       context: .
-      args: { MODULE: ingestion-service }
-    environment: *service-env
+      args:
+        MODULE: ingestion-service
+        APT_PACKAGES: poppler-utils tesseract-ocr tesseract-ocr-eng
+    environment:
+      <<: [*service-env, *data-env]
+      DATA_DIR: /data
+    volumes:
+      - ingestion-data:/data
     depends_on:
       discovery:
         condition: service_started
@@ -128,3 +142,4 @@ services:
 
 volumes:
   postgres-data:
+  ingestion-data:

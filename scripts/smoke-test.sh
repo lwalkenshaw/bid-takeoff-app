@@ -63,4 +63,37 @@ for s in "${SERVICES[@]}"; do
 done
 
 expect "web app proxies /api to the gateway" 401 "$WEB/api/ingestion/ping"
+
+# ---- Ingestion: upload both samples through the gateway and wait until their pages are read ----
+field() { python3 -c 'import json,sys; d=json.load(open("/tmp/smoke-body")); print(eval(sys.argv[1]))' "$1"; }
+
+ingest() { # file -> prints the document id once it is READY
+  local file="$1" id status deadline=$((SECONDS + TIMEOUT))
+  expect "upload $(basename "$file") is accepted" 202 -H "Authorization: Bearer $ESTIMATOR" -F "file=@$file" "$GATEWAY/api/ingestion/documents" >&2
+  id=$(field 'd["id"]')
+  while :; do
+    curl -s -o /tmp/smoke-body -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/ingestion/documents/$id"
+    status=$(field 'd["status"]')
+    [ "$status" = "READY" ] && break
+    [ "$status" = "FAILED" ] && { echo "FAIL: $file failed to ingest: $(field 'd["error"]')" >&2; exit 1; }
+    [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: $file was still $status after ${TIMEOUT}s" >&2; exit 1; }
+    sleep 2
+  done
+  echo "$id"
+}
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOF=$(ingest "$ROOT/samples/spec-07-41-13-roof-panels.pdf")
+[ "$(field 'len(d["pages"])')" = "3" ] || { echo "FAIL: roof spec should have 3 pages"; exit 1; }
+[ "$(field 'd["pages"][0]["method"]')" = "TEXT" ] || { echo "FAIL: roof spec should be read from its text layer"; exit 1; }
+field 'd["pages"][2]["text"]' | grep -q "12,450" || { echo "FAIL: roof spec page 3 should contain 12,450"; exit 1; }
+echo "ok: roof spec read from its text layer, 3 pages ($ROOF)"
+
+SCAN=$(ingest "$ROOT/samples/scan-07-42-13-wall-panels.pdf")
+[ "$(field 'd["pages"][0]["method"]')" = "OCR" ] || { echo "FAIL: the scan should have gone through OCR"; exit 1; }
+field 'd["pages"][0]["text"]' | grep -q "METAL WALL PANELS" || { echo "FAIL: OCR text should contain METAL WALL PANELS"; exit 1; }
+echo "ok: scan read by OCR, confidence $(field 'd["pages"][0]["ocrConfidence"]') after cleaning, $(field 'd["pages"][0]["rawOcrConfidence"]') before ($SCAN)"
+
+expect "page image is rendered" 200 -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/ingestion/documents/$ROOF/pages/1/image"
+expect "a file that is not a PDF is refused" 400 -H "Authorization: Bearer $ESTIMATOR" -F "file=@$ROOT/README.md" "$GATEWAY/api/ingestion/documents"
 echo "Smoke test passed."

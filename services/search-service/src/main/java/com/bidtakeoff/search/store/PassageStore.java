@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.bidtakeoff.search.passage.Passage;
 
@@ -65,6 +66,26 @@ public class PassageStore {
         jdbc.update("UPDATE search.document SET embedding_error = ? WHERE id = ?", reason, documentId);
     }
 
+    /** Passages of a document that have no vector from this model yet. */
+    public List<Passage> unembedded(String documentId, String model) {
+        return jdbc.query("""
+                SELECT p.id, p.document_id, d.filename, p.page, p.section, p.heading, p.content, p.start_offset, p.end_offset
+                FROM search.passage p JOIN search.document d ON d.id = p.document_id
+                WHERE p.document_id = ? AND (p.embedding IS NULL OR p.embedding_model IS DISTINCT FROM ?)
+                ORDER BY p.position""",
+                (row, n) -> new Passage(row.getString("id"), row.getString("document_id"), row.getString("filename"),
+                        row.getInt("page"), row.getString("section"), row.getString("heading"), row.getString("content"),
+                        row.getInt("start_offset"), row.getInt("end_offset")),
+                documentId, model);
+    }
+
+    /** Ids of documents with at least one passage that has no vector from this model. */
+    public List<String> documentsMissingVectors(String model) {
+        return jdbc.queryForList("""
+                SELECT DISTINCT document_id FROM search.passage
+                WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM ?""", String.class, model);
+    }
+
     public boolean exists(String documentId) {
         Integer count = jdbc.queryForObject("SELECT count(*) FROM search.document WHERE id = ?", Integer.class, documentId);
         return count != null && count > 0;
@@ -93,9 +114,18 @@ public class PassageStore {
                         row.getString("embedding_error")));
     }
 
-    /** The passages nearest to the query vector. {@code <=>} is cosine distance, so similarity is 1 minus it. */
+    /**
+     * The passages nearest to the query vector. {@code <=>} is cosine distance, so similarity is 1 minus it.
+     *
+     * An HNSW index finds its nearest candidates first and applies the WHERE clause after. With
+     * a filter that keeps few rows (one document out of many), that can leave fewer results than
+     * asked for, or none. Iterative scan makes the index keep going until the limit is met.
+     * SET LOCAL lasts for this transaction only.
+     */
+    @Transactional(readOnly = true)
     public List<VectorMatch> nearest(String model, float[] queryVector, String documentId, int limit) {
         String vector = literal(queryVector);
+        jdbc.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'");
         return jdbc.query("""
                 SELECT id, 1 - (embedding <=> ?::vector) AS similarity
                 FROM search.passage

@@ -59,6 +59,8 @@ class TakeoffFlowTest {
     @Autowired
     ProcessedEventRepository processed;
     @Autowired
+    ExtractionRunner runner;
+    @Autowired
     Json json;
 
     @MockitoBean
@@ -139,6 +141,39 @@ class TakeoffFlowTest {
     }
 
     @Test
+    void aSecondEventAboutTheSameDocumentDoesNotThrowAwayTheReview() {
+        deliver(SamplePages.roof());
+        String firstId = itemId(ROOF, "R-1");
+        items.findById(firstId).ifPresent(item -> {
+            item.setStatus(ItemStatus.APPROVED);
+            items.save(item);
+        });
+
+        // A new event id, as when ingestion reads a document again after a restart.
+        deliver(SamplePages.roof());
+
+        assertThat(items.findById(firstId).orElseThrow().getStatus()).isEqualTo(ItemStatus.APPROVED);
+        assertThat(processed.count()).isEqualTo(2);
+    }
+
+    @Test
+    void anExtractionOrphanedByARestartIsRunAgainAndAFreshOneIsLeftAlone() throws Exception {
+        java.time.Instant now = java.time.Instant.now();
+        String pages = json.write(SamplePages.pages(SamplePages.ROOF_SHA));
+        // EXTRACTING since an hour ago with nothing to show for it: whatever was running it is gone.
+        takeoffs.save(new Takeoff(ROOF, "spec-07-41-13-roof-panels.pdf", SamplePages.ROOF_SHA, pages, now.minusSeconds(3600)));
+        takeoffs.save(new Takeoff("doc_fresh", "fresh.pdf", "0".repeat(64), "[]", now));
+
+        assertThat(runner.recoverStale()).isEqualTo(1);
+
+        mvc.perform(get("/api/extraction/takeoffs/" + ROOF).with(estimator()))
+                .andExpect(jsonPath("$.status").value("REVIEW"))
+                .andExpect(jsonPath("$.items.length()").value(5));
+        assertThat(takeoffs.findById("doc_fresh").orElseThrow().getStatus()).isEqualTo(TakeoffStatus.EXTRACTING);
+        assertThat(runner.recoverStale()).isZero();
+    }
+
+    @Test
     void aDocumentWithNoRecordedResponseFailsWithAReasonAndCanBeSeen() throws Exception {
         deliver(new DocumentIngestedPayload("doc_unknown", "other.pdf", "0".repeat(64), List.of()));
 
@@ -182,7 +217,7 @@ class TakeoffFlowTest {
     @Test
     void aBlockedItemCannotBeApprovedUntilItIsCorrectedOrOverriddenWithANote() throws Exception {
         // The seeded scan response guesses a quantity for a garbled row, which the checks block.
-        Takeoff takeoff = takeoffs.save(new Takeoff(SCAN, "scan.pdf", SamplePages.SCAN_SHA, json.write(SamplePages.pages(SamplePages.SCAN_SHA))));
+        Takeoff takeoff = takeoffs.save(new Takeoff(SCAN, "scan.pdf", SamplePages.SCAN_SHA, json.write(SamplePages.pages(SamplePages.SCAN_SHA)), java.time.Instant.now()));
         seedBlockedItem(takeoff);
         String path = "/api/extraction/takeoffs/" + SCAN + "/items/" + SCAN + "-i1/approve";
 

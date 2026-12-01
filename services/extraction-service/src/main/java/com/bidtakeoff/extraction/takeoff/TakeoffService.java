@@ -47,21 +47,31 @@ public class TakeoffService {
         this.clock = clock;
     }
 
-    /**
-     * Records a newly ingested document. Returns false when this event was already handled:
-     * delivery is at-least-once, so the same event can arrive twice and must only count once.
-     */
+    public enum Accepted {
+        /** A takeoff was created and should now be extracted. */
+        NEW,
+        /** This event was already handled: delivery is at-least-once, so it can arrive twice. */
+        DUPLICATE_EVENT,
+        /**
+         * A different event about a document that already has a takeoff. It must not be extracted
+         * again on its own: that would replace items a person may already have reviewed.
+         */
+        TAKEOFF_EXISTS
+    }
+
+    /** Records a newly ingested document, and says whether it now needs extracting. */
     @Transactional
-    public boolean accept(UUID eventId, DocumentIngestedPayload document) {
+    public Accepted accept(UUID eventId, DocumentIngestedPayload document) {
         if (processed.existsById(eventId)) {
-            return false;
+            return Accepted.DUPLICATE_EVENT;
         }
         processed.save(new ProcessedEvent(eventId, clock.instant()));
-        if (!takeoffs.existsById(document.documentId())) {
-            takeoffs.save(new Takeoff(document.documentId(), document.filename(), document.sha256(),
-                    json.write(document.pages())));
+        if (takeoffs.existsById(document.documentId())) {
+            return Accepted.TAKEOFF_EXISTS;
         }
-        return true;
+        takeoffs.save(new Takeoff(document.documentId(), document.filename(), document.sha256(),
+                json.write(document.pages()), clock.instant()));
+        return Accepted.NEW;
     }
 
     @Transactional(readOnly = true)
@@ -86,7 +96,7 @@ public class TakeoffService {
         if (takeoff.getStatus() == TakeoffStatus.APPROVED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The takeoff has already been approved and sent on");
         }
-        takeoff.extracting();
+        takeoff.extracting(clock.instant());
     }
 
     @Transactional

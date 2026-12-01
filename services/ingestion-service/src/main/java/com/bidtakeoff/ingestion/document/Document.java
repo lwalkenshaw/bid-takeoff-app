@@ -39,6 +39,9 @@ public class Document {
     @Column(name = "page_count", nullable = false)
     private int pageCount;
 
+    @Column(name = "started_at")
+    private Instant startedAt;
+
     protected Document() {
         // for JPA
     }
@@ -50,6 +53,14 @@ public class Document {
         this.uploadedAt = uploadedAt;
         this.uploadedBy = uploadedBy;
         this.status = DocumentStatus.INGESTING;
+        this.startedAt = uploadedAt;
+    }
+
+    /** Reading starts over: after a failure the user retried, or after a restart orphaned it. */
+    public void restart(Instant now) {
+        this.status = DocumentStatus.INGESTING;
+        this.error = null;
+        this.startedAt = now;
     }
 
     public void markReady(int pages) {

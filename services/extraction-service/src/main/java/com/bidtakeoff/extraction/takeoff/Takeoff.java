@@ -52,11 +52,15 @@ public class Takeoff {
     @Column(name = "pages_json", nullable = false, columnDefinition = "text")
     private String pagesJson;
 
+    @Column(name = "started_at")
+    private Instant startedAt;
+
     protected Takeoff() {
         // for JPA
     }
 
-    public Takeoff(String documentId, String filename, String sha256, String pagesJson) {
+    public Takeoff(String documentId, String filename, String sha256, String pagesJson, Instant now) {
+        this.startedAt = now;
         this.documentId = documentId;
         this.filename = filename;
         this.sha256 = sha256;
@@ -82,9 +86,10 @@ public class Takeoff {
         this.error = reason;
     }
 
-    public void extracting() {
+    public void extracting(Instant now) {
         this.status = TakeoffStatus.EXTRACTING;
         this.error = null;
+        this.startedAt = now;
     }
 
     public void approved() {

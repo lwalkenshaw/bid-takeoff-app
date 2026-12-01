@@ -40,6 +40,8 @@ app:
     data-dir: ${DATA_DIR:data/ingestion}
     # A page with fewer non-space characters than this in its text layer is treated as a scan.
     min-text-chars: 40
+    # A document still being read after this long was orphaned by a restart and is read again.
+    stale-after: ${INGESTION_STALE_AFTER:30m}
   outbox:
     poll-ms: 1000
   security:

@@ -1,12 +1,16 @@
 package com.bidtakeoff.extraction.takeoff;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -31,9 +35,12 @@ public class ExtractionRunner {
     private final Json json;
     private final Clock clock;
     private final ReviewProperties review;
+    private final Duration staleAfter;
 
     public ExtractionRunner(TakeoffRepository takeoffs, TakeoffItemRepository items, TakeoffExtractor extractor,
-            TransactionTemplate transaction, Json json, Clock clock, ReviewProperties review) {
+            TransactionTemplate transaction, Json json, Clock clock, ReviewProperties review,
+            @Value("${app.extraction.stale-after:10m}") Duration staleAfter) {
+        this.staleAfter = staleAfter;
         this.takeoffs = takeoffs;
         this.items = items;
         this.extractor = extractor;
@@ -41,6 +48,27 @@ public class ExtractionRunner {
         this.json = json;
         this.clock = clock;
         this.review = review;
+    }
+
+    /**
+     * Picks up extractions orphaned by a restart: a run lives in this process's memory, so a
+     * takeoff that was being extracted when the service stopped would otherwise stay EXTRACTING
+     * forever, and could not even be re-run by hand.
+     */
+    @Scheduled(fixedDelayString = "${app.extraction.recovery-ms:60000}")
+    public int recoverStale() {
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(staleAfter);
+        int recovered = 0;
+        for (String documentId : takeoffs.findStaleIds(cutoff)) {
+            Integer claimed = transaction.execute(status -> takeoffs.claimStale(documentId, cutoff, now));
+            if (claimed != null && claimed == 1) {
+                log.warn("{} was still being extracted after {}; extracting it again", documentId, staleAfter);
+                run(documentId);
+                recovered++;
+            }
+        }
+        return recovered;
     }
 
     @Async

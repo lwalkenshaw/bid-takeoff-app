@@ -23,7 +23,7 @@ class PdfReaderToolsTest {
     private static final Path SAMPLES = Path.of("..", "..", "samples");
 
     private final CommandRunner commands = new CommandRunner();
-    private final PdfReader reader = new PdfReader(commands, new IngestionProperties(Path.of("target", "test-data"), 40));
+    private final PdfReader reader = new PdfReader(commands, new IngestionProperties(Path.of("target", "test-data"), 40, java.time.Duration.ofMinutes(30)));
 
     @BeforeAll
     static void toolsMustBeInstalled() {

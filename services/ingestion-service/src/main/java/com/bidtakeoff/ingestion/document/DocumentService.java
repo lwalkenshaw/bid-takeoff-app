@@ -8,13 +8,18 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.bidtakeoff.ingestion.IngestionProperties;
@@ -23,6 +28,7 @@ import com.bidtakeoff.ingestion.pdf.PdfReader;
 @Service
 public class DocumentService {
 
+    private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
     private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private final DocumentRepository documents;
@@ -30,10 +36,12 @@ public class DocumentService {
     private final DocumentProcessor processor;
     private final PdfReader reader;
     private final IngestionProperties properties;
+    private final TransactionTemplate transaction;
     private final Clock clock;
 
     public DocumentService(DocumentRepository documents, DocumentPageRepository pages, DocumentProcessor processor,
-            PdfReader reader, IngestionProperties properties, Clock clock) {
+            PdfReader reader, IngestionProperties properties, TransactionTemplate transaction, Clock clock) {
+        this.transaction = transaction;
         this.documents = documents;
         this.pages = pages;
         this.processor = processor;
@@ -57,7 +65,14 @@ public class DocumentService {
         String sha256 = sha256(content);
         Optional<Document> existing = documents.findBySha256(sha256);
         if (existing.isPresent()) {
-            return DocumentViews.Summary.of(existing.get());
+            Document document = existing.get();
+            if (document.getStatus() == DocumentStatus.FAILED) {
+                // Uploading a failed file again is how a person says "try again".
+                document.restart(clock.instant());
+                documents.saveAndFlush(document);
+                processor.process(document.getId(), pdfPath(document.getId()));
+            }
+            return DocumentViews.Summary.of(document);
         }
 
         String id = "doc_" + sha256.substring(0, 10);
@@ -77,6 +92,26 @@ public class DocumentService {
         }
         processor.process(id, pdf);
         return DocumentViews.Summary.of(document);
+    }
+
+    /**
+     * Picks up documents orphaned by a restart: reading runs in this process's memory, so a
+     * document that was being read when the service stopped would otherwise stay INGESTING forever.
+     */
+    @Scheduled(fixedDelayString = "${app.ingestion.recovery-ms:60000}")
+    public int recoverStale() {
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(properties.staleAfter());
+        int recovered = 0;
+        for (String id : documents.findStaleIds(cutoff)) {
+            Integer claimed = transaction.execute(status -> documents.claimStale(id, cutoff, now));
+            if (claimed != null && claimed == 1) {
+                log.warn("{} was still being read after {}; reading it again", id, properties.staleAfter());
+                processor.process(id, pdfPath(id));
+                recovered++;
+            }
+        }
+        return recovered;
     }
 
     public List<DocumentViews.Summary> list() {

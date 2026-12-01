@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -81,6 +82,8 @@ class DocumentFlowTest {
 
     @MockitoBean
     RabbitTemplate rabbit;
+    @Autowired
+    DocumentService service;
     @Autowired
     EventHousekeeping housekeeping;
     @Autowired
@@ -208,6 +211,36 @@ class DocumentFlowTest {
         assertThat(outbox.findAll()).extracting(OutboxEvent::getId).containsExactlyInAnyOrder(owed.getId(), recent.getId());
         assertThat(processed.count()).isEqualTo(1);
         processed.deleteAll();
+    }
+
+    @Test
+    void uploadingAFailedFileAgainTriesAgain() throws Exception {
+        when(reader.readPages(any(Path.class))).thenThrow(new IllegalStateException("tesseract did not finish within 120s and was stopped"));
+        String id = upload(pdf("roof.pdf", "retry me"));
+        awaitStatus(id, DocumentStatus.FAILED);
+
+        doReturn(List.of(PageText.fromTextLayer(1, "SECTION 07 41 13"))).when(reader).readPages(any(Path.class));
+        assertThat(upload(pdf("roof.pdf", "retry me"))).isEqualTo(id);
+
+        awaitStatus(id, DocumentStatus.READY);
+        assertThat(documents.findById(id).orElseThrow().getError()).isNull();
+        assertThat(outbox.count()).isEqualTo(1);
+    }
+
+    @Test
+    void aDocumentOrphanedByARestartIsReadAgainAndAFreshOneIsLeftAlone() {
+        // Still INGESTING two hours after it started: whatever was reading it is gone.
+        Instant twoHoursAgo = Instant.now().minus(Duration.ofHours(2));
+        documents.save(new Document("doc_orphan", "orphan.pdf", "a".repeat(64), twoHoursAgo, "sam"));
+        documents.save(new Document("doc_fresh", "fresh.pdf", "b".repeat(64), Instant.now(), "sam"));
+
+        assertThat(service.recoverStale()).isEqualTo(1);
+
+        awaitStatus("doc_orphan", DocumentStatus.READY);
+        assertThat(documents.findById("doc_fresh").orElseThrow().getStatus()).isEqualTo(DocumentStatus.INGESTING);
+        // Taken once: a second sweep, or a second instance, finds nothing to do.
+        assertThat(service.recoverStale()).isZero();
+        verify(reader, times(1)).readPages(any(Path.class));
     }
 
     @Test

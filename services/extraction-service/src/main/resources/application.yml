@@ -46,6 +46,9 @@ app:
     # classpath:fixtures/seeded replays hand-written model mistakes, to show the checks catching them.
     fixtures-location: ${LLM_FIXTURES:classpath:fixtures}
     record-dir: ${LLM_RECORD_DIR:data/extraction/fixtures}
+  extraction:
+    # A takeoff still being extracted after this long was orphaned by a restart and is run again.
+    stale-after: ${EXTRACTION_STALE_AFTER:10m}
   review:
     # Mean OCR word confidence (0 to 100) below which items from that page are flagged.
     ocr-low-confidence: 85

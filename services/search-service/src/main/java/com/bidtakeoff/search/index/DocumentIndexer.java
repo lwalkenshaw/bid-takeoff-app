@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -61,9 +62,28 @@ public class DocumentIndexer {
         return true;
     }
 
-    private void embed(String documentId, List<Passage> passages) {
+    /**
+     * Gives vectors to passages that have none: documents indexed while the embedding model was
+     * unavailable, or whose embedding was cut short by a restart. Until this succeeds they are
+     * found by keyword only.
+     */
+    @Scheduled(fixedDelayString = "${app.embeddings.recovery-ms:60000}")
+    public int embedMissing() {
+        if (embedder.isEmpty()) {
+            return 0;
+        }
+        int repaired = 0;
+        for (String documentId : store.documentsMissingVectors(embedder.get().model())) {
+            if (embed(documentId, store.unembedded(documentId, embedder.get().model()))) {
+                repaired++;
+            }
+        }
+        return repaired;
+    }
+
+    private boolean embed(String documentId, List<Passage> passages) {
         if (embedder.isEmpty() || passages.isEmpty()) {
-            return;
+            return false;
         }
         try {
             List<float[]> vectors = embedder.get().embed(passages.stream().map(Passage::text).toList());
@@ -72,10 +92,13 @@ public class DocumentIndexer {
                 byId.put(passages.get(i).id(), vectors.get(i));
             }
             store.saveEmbeddings(embedder.get().model(), byId);
+            store.saveEmbeddingError(documentId, null);
             log.info("{}: {} passage(s) indexed with {} vectors", documentId, passages.size(), embedder.get().model());
         } catch (RuntimeException e) {
             log.warn("{}: indexed for keyword search only, embedding failed: {}", documentId, e.getMessage());
             store.saveEmbeddingError(documentId, e.getMessage());
+            return false;
         }
+        return true;
     }
 }

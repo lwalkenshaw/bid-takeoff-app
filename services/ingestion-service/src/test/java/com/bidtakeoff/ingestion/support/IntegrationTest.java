@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Import;
         "eureka.client.enabled=false",
         "management.health.rabbit.enabled=false",
         "app.outbox.poll-ms=3600000",
+        "app.ingestion.recovery-ms=3600000",
         "app.ingestion.data-dir=target/test-data"
 })
 @Import(TestContainers.class)

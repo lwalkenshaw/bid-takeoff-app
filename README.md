@@ -118,6 +118,14 @@ flowchart LR
   message a few times with a growing pause, since most failures are a database restarting. If it
   still fails, or cannot be read at all, the message goes to that queue's dead-letter queue, where
   it can be inspected and replayed. It never blocks the queue and never loops.
+- **Background work survives a restart.** Reading a PDF and running an extraction happen in memory,
+  so a restart would leave a document "ingesting" or a takeoff "extracting" forever. Each records
+  when it started; a sweep takes over anything still running long past that, with a conditional
+  update so two instances cannot both take it. Uploading a failed file again retries it. A second
+  event about a document never re-extracts it, which would throw away a review in progress.
+- **External tools cannot hang a request.** poppler and Tesseract run with a timeout that is
+  enforced: their output is drained on another thread, and a tool that overruns is killed along
+  with anything it started.
 - **Events carry the page text.** Services that react to a new document need nothing more from
   ingestion: no call back, and no service-to-service credentials.
 - **Uploads are identified by content.** The document id is derived from the file's hash, so
@@ -144,12 +152,16 @@ flowchart LR
   cosine) finds paraphrases: "guarantee" finds the warranty paragraph, which shares no word with it.
   A BM25 score and a cosine similarity are not comparable, so the two lists are merged by position
   with reciprocal rank fusion. Every hit reports where it stood in each list.
+- **Filtered vector search keeps its recall.** An HNSW index applies a filter after it has picked
+  its candidates, so searching one document among many can return too few passages. The query
+  turns on pgvector's iterative scan, which keeps going until the limit is met.
 - **Passages follow the document's structure.** Text is split at spec headings and schedule rows,
   not every N characters, so a rule or a row is retrieved whole and can be highlighted on its page.
 - **Embeddings run in-process.** Spring AI's ONNX model (all-MiniLM-L6-v2, 384 dimensions) runs
   inside the search service: no key, no extra container, and CI exercises real vectors. The model is
-  downloaded once, on first use. If it cannot load, documents are still indexed and search falls
-  back to keywords and says why. `EMBEDDINGS_MODE=off` does the same on purpose.
+  downloaded once, on first use, from an address pinned to a release tag, and refused unless it
+  matches a pinned SHA-256. If it cannot load, documents are still indexed and search falls
+  back to keywords and says why; a sweep gives them vectors once the model is back. `EMBEDDINGS_MODE=off` does the same on purpose.
 - **Answers are checked, not trusted.** The model answers from the retrieved passages and must
   quote them. Code then checks that every quote is in a retrieved passage and every number in the
   answer is in a quote. Otherwise the answer comes back as unverified, with the reason. An

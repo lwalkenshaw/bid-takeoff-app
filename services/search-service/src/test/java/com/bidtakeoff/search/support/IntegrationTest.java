@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Import;
         "management.health.rabbit.enabled=false",
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "app.outbox.poll-ms=3600000",
+        "app.embeddings.recovery-ms=3600000",
         "app.embeddings.mode=off",
         "app.search.min-similarity=0.2",
         "app.llm.mode=replay",

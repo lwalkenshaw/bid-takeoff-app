@@ -29,8 +29,9 @@ public class DocumentIngestedListener {
     @RabbitListener(queues = Events.EXTRACTION_DOCUMENT_INGESTED_QUEUE)
     public void onDocumentIngested(Message message) {
         consumer.handle(message, DocumentIngestedPayload.class, (eventId, document) -> {
-            if (!takeoffs.accept(eventId, document)) {
-                log.info("Event {} for {} was already handled; ignoring the repeat", eventId, document.documentId());
+            TakeoffService.Accepted accepted = takeoffs.accept(eventId, document);
+            if (accepted != TakeoffService.Accepted.NEW) {
+                log.info("Event {} for {}: {}; not extracting again", eventId, document.documentId(), accepted);
                 return;
             }
             // A failed extraction is recorded on the takeoff and can be re-run, so only a failure

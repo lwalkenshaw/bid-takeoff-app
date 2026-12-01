@@ -72,6 +72,10 @@ class SearchFlowTest {
     @Autowired
     FakeEmbedder embedder;
     @Autowired
+    com.bidtakeoff.search.index.DocumentIndexer indexer;
+    @Autowired
+    com.bidtakeoff.search.store.PassageStore store;
+    @Autowired
     JsonMapper json;
 
     @MockitoBean
@@ -187,6 +191,31 @@ class SearchFlowTest {
                 .andExpect(jsonPath("$[0].passages").value(20))
                 .andExpect(jsonPath("$[0].embedded").value(0))
                 .andExpect(jsonPath("$[0].embeddingError").value(containsString("not reachable")));
+    }
+
+    @Test
+    void aDocumentIndexedWithoutVectorsGetsThemOnceTheModelIsBack() throws Exception {
+        jdbc.update("DELETE FROM search.document");
+        embedder.failWith(true);
+        deliver(UUID.randomUUID(), SamplePages.roof());
+        assertThat(indexer.embedMissing()).isZero(); // still down: nothing repaired, nothing lost
+
+        embedder.failWith(false);
+        assertThat(indexer.embedMissing()).isEqualTo(1);
+
+        mvc.perform(get("/api/search/documents").with(estimator()))
+                .andExpect(jsonPath("$[0].embedded").value(20))
+                .andExpect(jsonPath("$[0].embeddingError").value(nullValue()));
+        search("guarantee", null).andExpect(jsonPath("$.mode").value("HYBRID"));
+        assertThat(indexer.embedMissing()).isZero();
+    }
+
+    @Test
+    void aVectorSearchLimitedToOneDocumentStillReturnsAsManyPassagesAsAskedFor() {
+        // The scan's passages are a minority of the index; the filter must not starve the result.
+        float[] query = embedder.embed(java.util.List.of("insulated metal wall panels")).get(0);
+
+        assertThat(store.nearest("fake-words", query, SCAN, 5)).hasSize(5);
     }
 
     @Test

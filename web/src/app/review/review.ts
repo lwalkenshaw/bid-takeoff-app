@@ -107,16 +107,16 @@ export class Review {
   }
 
   protected save(item: TakeoffItem, patch: ItemPatch): void {
-    this.apply(this.takeoffs.updateItem(this.id(), item.id, patch));
+    this.apply(this.takeoffs.updateItem(this.id(), item, patch));
   }
   protected approveItem(item: TakeoffItem, note?: string): void {
-    this.apply(this.takeoffs.approveItem(this.id(), item.id, note), true);
+    this.apply(this.takeoffs.approveItem(this.id(), item, note), true);
   }
   protected rejectItem(item: TakeoffItem, note?: string): void {
-    this.apply(this.takeoffs.rejectItem(this.id(), item.id, note), true);
+    this.apply(this.takeoffs.rejectItem(this.id(), item, note), true);
   }
   protected approveTakeoff(): void {
-    this.apply(this.takeoffs.approve(this.id()));
+    this.apply(this.takeoffs.approve(this.id(), this.takeoff()?.version ?? 0));
   }
   protected reextract(): void {
     this.selectedId.set(null);
@@ -138,6 +138,9 @@ export class Review {
       error: (e) => {
         this.busy.set(false);
         this.error.set(problemDetail(e));
+        // 409: someone else changed the takeoff first. Show what it looks like now, so the
+        // reviewer decides again on the real values; the message says why nothing was saved.
+        if (e?.status === 409) this.loadTakeoff(this.id());
       },
     });
   }

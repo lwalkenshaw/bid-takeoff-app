@@ -48,10 +48,11 @@ export class ItemEditor {
   });
   protected readonly dirty = computed(() => Object.keys(this.changes()).length > 0);
   protected readonly blocking = computed(() => this.item().flags.filter((flag) => flag.blocking));
-  /** A blocked item needs a correction or a written reason before it can be approved. */
-  protected readonly needsOverride = computed(
-    () => this.blocking().length > 0 && this.item().edits.length === 0 && this.note().trim() === '',
-  );
+  /**
+   * A blocked item needs a written reason to be approved. A correction that really fixes it needs
+   * none: the server checks an edit against the page again, and the flag is gone when it passes.
+   */
+  protected readonly needsOverride = computed(() => this.blocking().length > 0 && this.note().trim() === '');
 
   protected set<K extends keyof Fields>(name: K, value: Fields[K]): void {
     this.form.update((form) => ({ ...form, [name]: value }));

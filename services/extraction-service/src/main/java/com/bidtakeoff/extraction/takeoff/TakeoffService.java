@@ -16,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.bidtakeoff.extraction.Json;
+import com.bidtakeoff.extraction.ReviewProperties;
+import com.bidtakeoff.extraction.validate.TakeoffValidator;
+import com.bidtakeoff.messaging.DocumentIngestedPayload.Page;
 import com.bidtakeoff.extraction.model.Flag;
 import com.bidtakeoff.extraction.model.ItemEdit;
 import com.bidtakeoff.extraction.model.ItemStatus;
@@ -36,9 +39,13 @@ public class TakeoffService {
     private final OutboxRepository outbox;
     private final Json json;
     private final Clock clock;
+    private final ReviewProperties review;
+
+    static final String STALE = "This takeoff was changed by someone else since you loaded it. Reload to see the change, then decide again.";
 
     public TakeoffService(TakeoffRepository takeoffs, TakeoffItemRepository items, ProcessedEventRepository processed,
-            OutboxRepository outbox, Json json, Clock clock) {
+            OutboxRepository outbox, Json json, Clock clock, ReviewProperties review) {
+        this.review = review;
         this.takeoffs = takeoffs;
         this.items = items;
         this.processed = processed;
@@ -83,7 +90,7 @@ public class TakeoffService {
                         takeoff.getExtractedAt(), takeoff.getDurationMs(), json.strings(takeoff.getNotesJson()),
                         json.rejected(takeoff.getRejectedJson()));
         return new TakeoffViews.Detail(takeoff.getDocumentId(), takeoff.getFilename(), takeoff.getStatus(),
-                takeoff.getError(), run, views);
+                takeoff.getError(), run, views, takeoff.getVersion());
     }
 
     /** Marks a takeoff for re-extraction. The caller then starts the run. */
@@ -101,9 +108,11 @@ public class TakeoffService {
 
     @Transactional
     public void updateItem(String documentId, String itemId, Map<String, Object> body, String by) {
-        assertEditable(find(documentId));
+        Takeoff takeoff = find(documentId);
+        assertEditable(takeoff);
         TakeoffItemEntity item = item(documentId, itemId);
         Map<String, Object> patch = new LinkedHashMap<>(body == null ? Map.of() : body);
+        assertVersion(item, patch.remove("expectedVersion"));
         String note = patch.remove("note") instanceof String s && !s.isBlank() ? s : null;
         List<String> problems = ItemPatch.validate(patch);
         if (!problems.isEmpty()) {
@@ -121,26 +130,39 @@ public class TakeoffService {
             apply(item, field, value);
         });
         item.setEditsJson(json.write(edits));
-        if (item.getStatus() == ItemStatus.APPROVED || item.getStatus() == ItemStatus.READY) {
-            item.setStatus(ItemStatus.NEEDS_REVIEW);
-        }
+
+        // A correction is held to the same standard as the model: the source checks run again on
+        // the new values. Fixing a quantity so that it matches the quote clears the block; changing
+        // an unrelated field, or changing the quantity to another number that is not there, does not.
+        Page page = json.pages(takeoff.getPagesJson()).stream().filter(p -> p.page() == item.getSourcePage()).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Page " + item.getSourcePage() + " of " + documentId + " is missing"));
+        TakeoffValidator.Options options = new TakeoffValidator.Options(review.ocrLowConfidence(), review.modelLowConfidence(), 0.9, 0.7);
+        List<Flag> flags = TakeoffValidator.recheck(item.toExtracted(), page, options, json.flags(item.getFlagsJson()));
+        item.setFlagsJson(json.write(flags));
+        // Whatever it was before, an edited item is decided again by a person.
+        item.setStatus(flags.isEmpty() ? ItemStatus.READY : ItemStatus.NEEDS_REVIEW);
+        takeoff.touch(clock.instant());
     }
 
     /**
      * An item with a blocking flag (quote not found, quantity not in the quote) can only be
-     * approved once the estimator has corrected it or written down why the value is right anyway.
+     * approved with a written reason. Editing it is not enough on its own: an edit that really
+     * fixes the problem clears the flag (see updateItem), and one that does not changes nothing here.
      */
     @Transactional
-    public void approveItem(String documentId, String itemId, String note, String by) {
-        assertEditable(find(documentId));
+    public void approveItem(String documentId, String itemId, String note, Object expectedVersion, String by) {
+        Takeoff takeoff = find(documentId);
+        assertEditable(takeoff);
         TakeoffItemEntity item = item(documentId, itemId);
+        assertVersion(item, expectedVersion);
+        takeoff.touch(clock.instant());
         List<ItemEdit> edits = new ArrayList<>(json.edits(item.getEditsJson()));
         List<Flag> blocking = json.flags(item.getFlagsJson()).stream().filter(Flag::blocking).toList();
         boolean hasNote = note != null && !note.isBlank();
-        if (!blocking.isEmpty() && edits.isEmpty() && !hasNote) {
+        if (!blocking.isEmpty() && !hasNote) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Item has unresolved issues ("
                     + blocking.stream().map(flag -> flag.code().name()).collect(Collectors.joining(", "))
-                    + "). Correct it or add an override note.");
+                    + "). Correct it so the checks pass, or add a note saying why it is right.");
         }
         if (hasNote) {
             edits.add(new ItemEdit(clock.instant(), by, "status", item.getStatus(), ItemStatus.APPROVED, note));
@@ -150,9 +172,12 @@ public class TakeoffService {
     }
 
     @Transactional
-    public void rejectItem(String documentId, String itemId, String note, String by) {
-        assertEditable(find(documentId));
+    public void rejectItem(String documentId, String itemId, String note, Object expectedVersion, String by) {
+        Takeoff takeoff = find(documentId);
+        assertEditable(takeoff);
         TakeoffItemEntity item = item(documentId, itemId);
+        assertVersion(item, expectedVersion);
+        takeoff.touch(clock.instant());
         List<ItemEdit> edits = new ArrayList<>(json.edits(item.getEditsJson()));
         edits.add(new ItemEdit(clock.instant(), by, "status", item.getStatus(), ItemStatus.REJECTED,
                 note == null || note.isBlank() ? null : note));
@@ -165,9 +190,12 @@ public class TakeoffService {
      * transaction, so a takeoff is approved if and only if its posting has been requested.
      */
     @Transactional
-    public void approveTakeoff(String documentId, String by) {
+    public void approveTakeoff(String documentId, Object expectedVersion, String by) {
         Takeoff takeoff = find(documentId);
         assertEditable(takeoff);
+        if (expectedVersion instanceof Number expected && expected.longValue() != takeoff.getVersion()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, STALE);
+        }
         List<TakeoffItemEntity> all = items.findByDocumentIdOrderByPosition(documentId);
         long open = all.stream().filter(i -> i.getStatus() != ItemStatus.APPROVED && i.getStatus() != ItemStatus.REJECTED).count();
         if (open > 0) {
@@ -200,6 +228,16 @@ public class TakeoffService {
     private TakeoffItemEntity item(String documentId, String itemId) {
         return items.findById(itemId).filter(i -> i.getDocumentId().equals(documentId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Item " + itemId + " not found"));
+    }
+
+    /**
+     * The client says which version of the item it was looking at. If the item has changed since,
+     * the change is refused: the reviewer decided on values that are no longer there.
+     */
+    private static void assertVersion(TakeoffItemEntity item, Object expectedVersion) {
+        if (expectedVersion instanceof Number expected && expected.longValue() != item.getVersion()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, STALE);
+        }
     }
 
     private static void assertEditable(Takeoff takeoff) {
@@ -241,6 +279,6 @@ public class TakeoffService {
         return new TakeoffViews.Item(item.getId(), item.getItemRef(), item.getSpecSection(), item.getDescription(),
                 item.getMaterial(), item.getGauge(), item.getFinish(), item.getQuantity(), item.getUnit(), item.isAlternate(),
                 new TakeoffViews.Source(item.getSourcePage(), item.getSourceQuote()), item.getModelConfidence(),
-                json.flags(item.getFlagsJson()), item.getStatus(), json.edits(item.getEditsJson()));
+                json.flags(item.getFlagsJson()), item.getStatus(), json.edits(item.getEditsJson()), item.getVersion());
     }
 }

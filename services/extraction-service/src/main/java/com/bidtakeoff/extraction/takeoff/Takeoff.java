@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "takeoff")
@@ -55,6 +56,13 @@ public class Takeoff {
     @Column(name = "started_at")
     private Instant startedAt;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
+    /** Bumped on every change. A transaction that read an older version fails instead of overwriting. */
+    @Version
+    private Long version;
+
     protected Takeoff() {
         // for JPA
     }
@@ -90,6 +98,19 @@ public class Takeoff {
         this.status = TakeoffStatus.EXTRACTING;
         this.error = null;
         this.startedAt = now;
+    }
+
+    /**
+     * Called by every change to one of this takeoff's items. It makes the takeoff row itself
+     * change, so its version moves, and two overlapping changes to the same takeoff (two item
+     * edits, or an edit racing the final approval) cannot both commit.
+     */
+    public void touch(Instant now) {
+        this.updatedAt = now;
+    }
+
+    public long getVersion() {
+        return version == null ? 0 : version;
     }
 
     public void approved() {

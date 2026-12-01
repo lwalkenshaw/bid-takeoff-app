@@ -42,7 +42,7 @@ describe('ItemEditor', () => {
   it('will not approve a blocked item until it is corrected or a note is written', async () => {
     const { button, type, approved, el } = await render(BLOCKED);
     expect(button('Approve').disabled).toBe(true);
-    expect(el.textContent).toContain('Correct the item or write a note');
+    expect(el.textContent).toContain('Correct it so the check passes, or write a note');
 
     await type('input[placeholder^="Why the value is right"]', 'confirmed against drawing A-501');
     expect(button('Approve').disabled).toBe(false);
@@ -62,8 +62,14 @@ describe('ItemEditor', () => {
     expect(saved).toEqual([{ quantity: 310, note: 'typo in the model output' }]);
   });
 
-  it('allows approval of a blocked item once it has been edited', async () => {
-    const edited = { ...BLOCKED, quantity: 310, edits: [{ at: '2026-12-01T10:00:00Z', by: 'estimator', field: 'quantity', from: 3100, to: 310, note: null }] };
+  it('an edit that did not clear the flag does not unlock approval by itself', async () => {
+    const stillBlocked = { ...BLOCKED, finish: 'Matte', edits: [{ at: '2026-12-01T10:00:00Z', by: 'estimator', field: 'finish', from: 'PVDF', to: 'Matte', note: null }] };
+    const { button } = await render(stillBlocked);
+    expect(button('Approve').disabled).toBe(true);
+  });
+
+  it('allows approval once a correction has cleared the flag, and shows what was changed', async () => {
+    const edited = { ...BLOCKED, quantity: 310, flags: [], status: 'READY' as const, edits: [{ at: '2026-12-01T10:00:00Z', by: 'estimator', field: 'quantity', from: 3100, to: 310, note: null }] };
     const { button, el } = await render(edited);
     expect(button('Approve').disabled).toBe(false);
     expect(el.querySelector('.edits')?.textContent).toContain('quantity');

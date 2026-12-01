@@ -9,6 +9,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 /** A line item under review. The source quote and model confidence are the model's record and never edited. */
 @Entity
@@ -68,6 +69,9 @@ public class TakeoffItemEntity {
     @Column(name = "edits_json", nullable = false, columnDefinition = "text")
     private String editsJson = "[]";
 
+    @Version
+    private Long version;
+
     protected TakeoffItemEntity() {
         // for JPA
     }
@@ -90,6 +94,20 @@ public class TakeoffItemEntity {
         this.modelConfidence = item.modelConfidence();
         this.status = status;
         this.flagsJson = flagsJson;
+    }
+
+    public long getVersion() {
+        return version == null ? 0 : version;
+    }
+
+    public void setFlagsJson(String flagsJson) {
+        this.flagsJson = flagsJson;
+    }
+
+    /** The item as it stands now, edits included, in the shape the checks take. */
+    public ExtractedItem toExtracted() {
+        return new ExtractedItem(itemRef, specSection, description, material, gauge, finish, quantity, unit, alternate,
+                sourcePage, sourceQuote, modelConfidence);
     }
 
     public String getId() {

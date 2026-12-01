@@ -40,6 +40,8 @@ export interface TakeoffItem {
   flags: Flag[];
   status: ItemStatus;
   edits: ItemEdit[];
+  /** Sent back with a change as expectedVersion, so a change made from a stale view is refused. */
+  version: number;
 }
 
 export interface ExtractionRun {
@@ -59,6 +61,7 @@ export interface Takeoff {
   error: string | null;
   extraction: ExtractionRun | null;
   items: TakeoffItem[];
+  version: number;
 }
 
 /** The fields an estimator may correct. Everything else on an item is the model's record. */
@@ -68,6 +71,9 @@ export type ItemPatch = Partial<
 
 export const MATERIALS = ['aluminum', 'galvalume_steel', 'galvanized_steel', 'stainless_steel', 'copper', 'zinc', 'acm', 'other'];
 export const UNITS = ['SF', 'LF', 'EA', 'SQ', 'LS'];
+
+type Versioned = Pick<TakeoffItem, 'id' | 'version'>;
+const body = (expectedVersion: number, note?: string) => (note ? { expectedVersion, note } : { expectedVersion });
 
 @Injectable({ providedIn: 'root' })
 export class TakeoffService {
@@ -79,17 +85,19 @@ export class TakeoffService {
   get(documentId: string): Observable<Takeoff> {
     return this.http.get<Takeoff>(this.url(documentId));
   }
-  updateItem(documentId: string, itemId: string, patch: ItemPatch): Observable<Takeoff> {
-    return this.http.patch<Takeoff>(this.url(documentId, `/items/${itemId}`), patch);
+  // Every change says which version it was decided on. If the row has moved on, the server
+  // answers 409 instead of applying a decision made on values that are no longer there.
+  updateItem(documentId: string, item: Versioned, patch: ItemPatch): Observable<Takeoff> {
+    return this.http.patch<Takeoff>(this.url(documentId, `/items/${item.id}`), { ...patch, expectedVersion: item.version });
   }
-  approveItem(documentId: string, itemId: string, note?: string): Observable<Takeoff> {
-    return this.http.post<Takeoff>(this.url(documentId, `/items/${itemId}/approve`), note ? { note } : {});
+  approveItem(documentId: string, item: Versioned, note?: string): Observable<Takeoff> {
+    return this.http.post<Takeoff>(this.url(documentId, `/items/${item.id}/approve`), body(item.version, note));
   }
-  rejectItem(documentId: string, itemId: string, note?: string): Observable<Takeoff> {
-    return this.http.post<Takeoff>(this.url(documentId, `/items/${itemId}/reject`), note ? { note } : {});
+  rejectItem(documentId: string, item: Versioned, note?: string): Observable<Takeoff> {
+    return this.http.post<Takeoff>(this.url(documentId, `/items/${item.id}/reject`), body(item.version, note));
   }
-  approve(documentId: string): Observable<Takeoff> {
-    return this.http.post<Takeoff>(this.url(documentId, '/approve'), {});
+  approve(documentId: string, expectedVersion: number): Observable<Takeoff> {
+    return this.http.post<Takeoff>(this.url(documentId, '/approve'), { expectedVersion });
   }
   reextract(documentId: string): Observable<Takeoff> {
     return this.http.post<Takeoff>(this.url(documentId, '/extract'), {});

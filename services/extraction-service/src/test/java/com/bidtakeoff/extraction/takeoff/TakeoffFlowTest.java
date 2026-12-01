@@ -245,6 +245,59 @@ class TakeoffFlowTest {
     }
 
     @Test
+    void anEditOnlyUnblocksAnItemWhenItActuallyFixesWhatWasWrong() throws Exception {
+        deliver(SamplePages.roof());
+        String item = "/api/extraction/takeoffs/" + ROOF + "/items/" + itemId(ROOF, "R-2");
+        // Someone types a wrong quantity: the page says 310.
+        mvc.perform(send(patch(item), "{\"quantity\": 3100}"))
+                .andExpect(jsonPath("$.items[1].flags[*].code").value(org.hamcrest.Matchers.hasItem("QTY_NOT_IN_SOURCE")))
+                .andExpect(jsonPath("$.items[1].status").value("NEEDS_REVIEW"));
+        mvc.perform(post(item + "/approve").with(estimator())).andExpect(status().isBadRequest());
+
+        // Changing some other field is an edit, but it fixes nothing, so the block stays.
+        mvc.perform(send(patch(item), "{\"finish\": \"Matte\"}"))
+                .andExpect(jsonPath("$.items[1].flags[*].code").value(org.hamcrest.Matchers.hasItem("QTY_NOT_IN_SOURCE")));
+        mvc.perform(post(item + "/approve").with(estimator())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("add a note")));
+
+        // The correction is checked against the page like the model's output was, and passes.
+        mvc.perform(send(patch(item), "{\"quantity\": 310}"))
+                .andExpect(jsonPath("$.items[1].flags.length()").value(0))
+                .andExpect(jsonPath("$.items[1].status").value("READY"))
+                .andExpect(jsonPath("$.items[1].edits.length()").value(3));
+        mvc.perform(post(item + "/approve").with(estimator())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[1].status").value("APPROVED"));
+    }
+
+    @Test
+    void aChangeMadeFromAStaleViewIsRefusedInsteadOfOverwritingSomeoneElsesWork() throws Exception {
+        deliver(SamplePages.roof());
+        String item = "/api/extraction/takeoffs/" + ROOF + "/items/" + itemId(ROOF, "R-1");
+        long seen = items.findById(itemId(ROOF, "R-1")).orElseThrow().getVersion();
+        long takeoffSeen = takeoffs.findById(ROOF).orElseThrow().getVersion();
+
+        // Another reviewer changes the item first.
+        mvc.perform(send(patch(item), "{\"finish\": \"PVDF Zinc Grey\", \"expectedVersion\": " + seen + "}")).andExpect(status().isOk());
+
+        // This reviewer still has the old version on screen.
+        mvc.perform(send(patch(item), "{\"quantity\": 1, \"expectedVersion\": " + seen + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("changed by someone else")));
+        mvc.perform(send(post(item + "/approve"), "{\"expectedVersion\": " + seen + "}")).andExpect(status().isConflict());
+        mvc.perform(send(post(item + "/reject"), "{\"expectedVersion\": " + seen + "}")).andExpect(status().isConflict());
+        mvc.perform(send(post("/api/extraction/takeoffs/" + ROOF + "/approve"), "{\"expectedVersion\": " + takeoffSeen + "}"))
+                .andExpect(status().isConflict());
+        assertThat(items.findById(itemId(ROOF, "R-1")).orElseThrow().getQuantity()).isEqualTo(12450.0);
+
+        // After reloading, the same change goes through.
+        long current = items.findById(itemId(ROOF, "R-1")).orElseThrow().getVersion();
+        assertThat(current).isGreaterThan(seen);
+        mvc.perform(send(post(item + "/approve"), "{\"expectedVersion\": " + current + "}")).andExpect(status().isOk());
+        mvc.perform(get("/api/extraction/takeoffs/" + ROOF).with(estimator()))
+                .andExpect(jsonPath("$.version").isNumber()).andExpect(jsonPath("$.items[0].version").isNumber());
+    }
+
+    @Test
     void aTakeoffCannotBeApprovedWhileItemsAreUndecided() throws Exception {
         deliver(SamplePages.roof());
 

@@ -191,6 +191,14 @@ flowchart LR
   screen.
 - **Spring AI without its auto-configuration.** The chat client is built by hand, and only in live
   or record mode, so the service starts with no key.
+- **A correction is checked like the model's output.** Editing an item runs the source checks
+  again on the new values. Fixing a quantity so it matches the quote clears the block. Changing
+  an unrelated field does not, and neither does a different wrong number. Approving an item that
+  is still blocked takes a written reason, which is kept.
+- **Two reviewers cannot overwrite each other.** Takeoffs and items carry a version. A change says
+  which version it was decided on and gets a 409 if the row has moved on; the screen reloads and
+  says why. Every item change also bumps the takeoff's version, so an edit racing the final
+  approval cannot slip a changed item into what is sent to accounting.
 - **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
   Approving a takeoff writes `takeoff.approved` to the outbox in the same transaction, and locks it.
 

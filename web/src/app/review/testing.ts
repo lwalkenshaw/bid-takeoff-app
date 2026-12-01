@@ -16,7 +16,7 @@ export function item(overrides: Partial<TakeoffItem> = {}): TakeoffItem {
     id: 'doc_1-i1', itemRef: 'R-1', specSection: '07 41 13', description: 'Standing seam roof panels',
     material: 'galvalume_steel', gauge: 24, finish: 'PVDF', quantity: 12450, unit: 'SF', isAlternate: false,
     source: { page: 2, quote: 'R-1 07 41 13 Standing seam roof panels 24 12,450 SF' }, modelConfidence: 0.95,
-    flags: [], status: 'READY', edits: [], ...overrides,
+    flags: [], status: 'READY', edits: [], version: 0, ...overrides,
   };
 }
 
@@ -33,7 +33,7 @@ export function takeoff(overrides: Partial<Takeoff> = {}): Takeoff {
       provider: 'replay:fixtures', model: 'claude-sonnet-5-5', promptVersion: 'takeoff-extract@1',
       extractedAt: '2026-11-30T20:01:00Z', durationMs: 12, notes: ['Quantities are for bid reference only.'], rejected: [],
     },
-    items: [item(), BLOCKED], ...overrides,
+    items: [item(), BLOCKED], version: 3, ...overrides,
   };
 }
 

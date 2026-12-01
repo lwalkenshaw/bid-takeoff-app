@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.bidtakeoff.extraction.model.ExtractedItem;
 import com.bidtakeoff.extraction.model.Flag;
 import com.bidtakeoff.extraction.model.FlagCode;
 import com.bidtakeoff.extraction.model.ItemStatus;
@@ -142,6 +143,41 @@ class TakeoffValidatorTest {
 
         assertThat(codes(result.items().get(1))).containsExactly(FlagCode.POSSIBLE_DUPLICATE);
         assertThat(result.items().get(1).flags().get(0).message()).isEqualTo("Matches item R-1.");
+    }
+
+    @Test
+    void anEditedItemIsCheckedAgainAndOnlyARealCorrectionClearsTheBlock() {
+        TakeoffValidator.ValidatedItem wrong = run(item(Map.of("itemRef", "R-2", "description", "Panel ridge cap", "quantity", 3100,
+                "unit", "LF", "source", Map.of("page", 1, "quote", "R-2 07 41 13 Panel ridge cap Galvalume steel 24 PVDF 310 LF")))).items().get(0);
+        assertThat(codes(wrong)).containsExactly(FlagCode.QTY_NOT_IN_SOURCE);
+        ExtractedItem it = wrong.item();
+
+        ExtractedItem otherField = new ExtractedItem(it.itemRef(), it.specSection(), it.description(), it.material(), it.gauge(), "Matte",
+                it.quantity(), it.unit(), it.isAlternate(), it.sourcePage(), it.sourceQuote(), it.modelConfidence());
+        assertThat(TakeoffValidator.recheck(otherField, PAGES.get(0), TakeoffValidator.Options.defaults(), wrong.flags()))
+                .extracting(Flag::code).containsExactly(FlagCode.QTY_NOT_IN_SOURCE);
+
+        ExtractedItem corrected = new ExtractedItem(it.itemRef(), it.specSection(), it.description(), it.material(), it.gauge(), it.finish(),
+                310, it.unit(), it.isAlternate(), it.sourcePage(), it.sourceQuote(), it.modelConfidence());
+        assertThat(TakeoffValidator.recheck(corrected, PAGES.get(0), TakeoffValidator.Options.defaults(), wrong.flags())).isEmpty();
+
+        ExtractedItem wrongUnit = new ExtractedItem(it.itemRef(), it.specSection(), it.description(), it.material(), it.gauge(), it.finish(),
+                310, "SF", it.isAlternate(), it.sourcePage(), it.sourceQuote(), it.modelConfidence());
+        assertThat(TakeoffValidator.recheck(wrongUnit, PAGES.get(0), TakeoffValidator.Options.defaults(), wrong.flags()))
+                .extracting(Flag::code).containsExactly(FlagCode.UNIT_NOT_IN_SOURCE);
+    }
+
+    @Test
+    void recheckingKeepsTheAlternateAndDuplicateFlagsThatDoNotDependOnThePage() {
+        List<Flag> previous = List.of(Flag.of(FlagCode.ALTERNATE, "Source text mentions an alternate; marked as alternate for review."),
+                Flag.of(FlagCode.POSSIBLE_DUPLICATE, "Matches item R-1."));
+        ExtractedItem alternate = run(item(Map.of())).items().get(0).item().withAlternate(true);
+
+        assertThat(TakeoffValidator.recheck(alternate, PAGES.get(0), TakeoffValidator.Options.defaults(), previous))
+                .containsExactlyElementsOf(previous);
+        // Un-ticking "alternate" removes that flag; the duplicate warning stays.
+        assertThat(TakeoffValidator.recheck(alternate.withAlternate(false), PAGES.get(0), TakeoffValidator.Options.defaults(), previous))
+                .extracting(Flag::code).containsExactly(FlagCode.POSSIBLE_DUPLICATE);
     }
 
     @Test

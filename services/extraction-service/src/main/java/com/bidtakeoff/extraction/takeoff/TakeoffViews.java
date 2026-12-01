@@ -19,14 +19,15 @@ public final class TakeoffViews {
 
     public record Item(String id, String itemRef, String specSection, String description, String material, Integer gauge,
             String finish, double quantity, String unit, boolean isAlternate, Source source, double modelConfidence,
-            List<Flag> flags, ItemStatus status, List<ItemEdit> edits) {
+            List<Flag> flags, ItemStatus status, List<ItemEdit> edits, long version) {
     }
 
     public record Run(String provider, String model, String promptVersion, Instant extractedAt, Long durationMs,
             List<String> notes, List<RejectedItem> rejected) {
     }
 
+    /** @param version send back as expectedVersion with a change, so a change made from a stale view is refused */
     public record Detail(String documentId, String filename, TakeoffStatus status, String error, Run extraction,
-            List<Item> items) {
+            List<Item> items, long version) {
     }
 }

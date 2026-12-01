@@ -68,7 +68,7 @@ describe('Review', () => {
     await click(rows()[0]);
     await click(button('Approve'));
 
-    expect(takeoffs.approveItem).toHaveBeenCalledWith('doc_1', 'doc_1-i1', undefined);
+    expect(takeoffs.approveItem).toHaveBeenCalledWith('doc_1', expect.objectContaining({ id: 'doc_1-i1', version: 0 }), undefined);
     expect(rows()[0].querySelector('.pill-ok')).toBeTruthy();
     expect(rows()[1].classList).toContain('selected');
     expect(el.querySelector('app-item-editor .title')?.textContent).toContain('R-2');
@@ -84,7 +84,7 @@ describe('Review', () => {
     expect(button('Approve takeoff and send to accounting').disabled).toBe(false);
 
     await click(button('Approve takeoff and send to accounting'));
-    expect(takeoffs.approve).toHaveBeenCalledWith('doc_1');
+    expect(takeoffs.approve).toHaveBeenCalledWith('doc_1', 3);
     expect(el.textContent).toContain('The takeoff is locked');
     expect(el.querySelector('app-sync-panel')?.textContent).toContain('posted in accounting');
     expect(button('Extract again')).toBeUndefined();
@@ -97,6 +97,18 @@ describe('Review', () => {
     await click(button('Approve'));
     expect(el.querySelector('[role=alert]')?.textContent).toContain('unresolved issues');
     expect(rows().length).toBe(2);
+  });
+
+  it('reloads when someone else changed the takeoff first, and says why nothing was saved', async () => {
+    takeoffs.approveItem.mockReturnValue(throwError(() => ({ status: 409, error: { detail: 'This takeoff was changed by someone else since you loaded it.' } })));
+    const { el, rows, click, button } = await render();
+    takeoffs.get.mockReturnValue(of(takeoff({ items: [item({ quantity: 12000, version: 1 }), BLOCKED] })));
+    await click(rows()[0]);
+    await click(button('Approve'));
+
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('changed by someone else');
+    expect(takeoffs.get).toHaveBeenCalledTimes(2);
+    expect(rows()[0].textContent).toContain('12,000');
   });
 
   it('waits when extraction has not picked the document up yet', async () => {

@@ -7,3 +7,5 @@ web/.angular/
 *.iml
 .vscode/
 data/
+web/e2e-results/
+web/test-results/

@@ -249,6 +249,7 @@ lets a wrong item through fails the build. After a deliberate change, `mvn verif
 mvn verify                      # every Spring module
 cd web && npm test              # Angular
 ./scripts/smoke-test.sh         # against a running stack
+cd web && npm run e2e           # browser tests against a running stack, after the smoke test
 ```
 
 CI runs all three on every push: it builds every image, starts the whole stack, logs in through
@@ -258,9 +259,36 @@ searches both by keyword and by meaning and asks a question whose answer is veri
 Last, it approves a takeoff and waits for the sync service to get it into the mock accounting system
 exactly once, and checks that unsigned and forged webhooks are refused.
 
+Then it drives the app in Chrome with nothing mocked: a real login at Keycloak, a review of the
+scanned document from first click to "posted in accounting", and a question answered with its
+quote marked on the page.
+
 Service tests run against a real Postgres (with pgvector, for search) started by Testcontainers, so they need Docker. The PDF
 reader tests use the real `poppler-utils` and `tesseract-ocr` binaries and skip where those are not
 installed.
+
+## Known limits
+
+Things a reviewer should know are missing, on purpose or for lack of means:
+
+- **The live calls to Claude have never run.** They compile and are unit-tested around, but CI has
+  no API key, so extraction and answers are replayed from recordings. The answer recordings are
+  hand-written.
+- **Correlation ids, not tracing.** One id links the logs of a request across services and events,
+  but there are no spans, timings or metrics dashboards. OpenTelemetry would be the next step.
+- **Dead letters are parked, not handled.** Nothing alerts on a dead-letter queue or replays it;
+  a person has to look.
+- **Single instances.** One registry, one gateway, one broker, one database. The code is written
+  for more than one instance of a service (row claims, leases, de-duplication), but the stack does
+  not run or test that.
+- **Keyword ranking is in memory.** Every passage in scope is scored per query. Fine for a bid
+  package; a large corpus needs an inverted index in front.
+- **A small embedding model.** all-MiniLM-L6-v2 finds 7 of 9 paraphrases in the eval, and its
+  vector size is fixed in the schema; a better model means a migration and a re-index.
+- **No tenancy.** Every estimator sees every document.
+- **Development infrastructure.** Keycloak runs in dev mode over HTTP with default admin
+  credentials, the command-line client allows password login for the smoke test, and every
+  password is in `docker-compose.yml`. None of it is a production configuration.
 
 ## Roadmap
 

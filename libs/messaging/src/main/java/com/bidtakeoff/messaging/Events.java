@@ -14,6 +14,10 @@ public final class Events {
     public static final String SEARCH_DOCUMENT_INGESTED_QUEUE = "search.document-ingested";
     public static final String SYNC_TAKEOFF_APPROVED_QUEUE = "sync.takeoff-approved";
 
+    /** Where a message goes when a consumer gives up on it, so it can be inspected and replayed. */
+    public static final String DEAD_LETTER_EXCHANGE = "bta.events.dlx";
+    public static final String DEAD_LETTER_SUFFIX = ".dlq";
+
     private Events() {
     }
 }

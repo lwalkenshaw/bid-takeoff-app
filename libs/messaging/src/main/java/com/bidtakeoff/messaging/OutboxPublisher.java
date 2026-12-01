@@ -24,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
  * same transaction as the change makes them one atomic step; this class does the sending later
  * and retries until it works.
  *
+ * "Works" means the broker confirmed the message, not that the socket accepted it: a row is only
+ * marked published after a publisher confirm, so a broker that dies mid-send costs nothing.
+ *
  * The cost is at-least-once delivery: if the send succeeds and marking the row fails, the event
  * goes out again. So every message carries the event id, and consumers ignore ids they have seen.
  */
@@ -32,6 +35,7 @@ public class OutboxPublisher {
 
     public static final String EXCHANGE = Events.EXCHANGE;
 
+    private static final long CONFIRM_TIMEOUT_MS = 5000;
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
 
     private final OutboxRepository outbox;
@@ -49,20 +53,31 @@ public class OutboxPublisher {
     @Transactional
     public int publishBatch() {
         List<OutboxEvent> events = outbox.findTop50ByPublishedAtIsNullOrderByCreatedAt();
-        for (OutboxEvent event : events) {
-            Message message = MessageBuilder.withBody(event.getPayload().getBytes(StandardCharsets.UTF_8))
-                    .setContentType("application/json")
-                    .setMessageId(event.getId().toString())
-                    .setType(event.getType())
-                    .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
-                    .build();
-            // The event type is the routing key, so consumers bind to the types they care about.
-            rabbit.send(EXCHANGE, event.getType(), message);
-            event.markPublished(clock.instant());
+        if (events.isEmpty()) {
+            return 0;
         }
-        if (!events.isEmpty()) {
-            log.info("Published {} event(s)", events.size());
-        }
+        // One channel for the batch, then wait for the broker to confirm every message on it.
+        // If any is not confirmed in time this throws, the transaction rolls back, and the
+        // whole batch is sent again on the next tick.
+        rabbit.invoke(operations -> {
+            for (OutboxEvent event : events) {
+                operations.send(EXCHANGE, event.getType(), message(event));
+            }
+            operations.waitForConfirmsOrDie(CONFIRM_TIMEOUT_MS);
+            return null;
+        });
+        events.forEach(event -> event.markPublished(clock.instant()));
+        log.info("Published {} event(s)", events.size());
         return events.size();
+    }
+
+    private static Message message(OutboxEvent event) {
+        return MessageBuilder.withBody(event.getPayload().getBytes(StandardCharsets.UTF_8))
+                .setContentType("application/json")
+                .setMessageId(event.getId().toString())
+                // The event type is also the routing key, so consumers bind to the types they care about.
+                .setType(event.getType())
+                .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
+                .build();
     }
 }

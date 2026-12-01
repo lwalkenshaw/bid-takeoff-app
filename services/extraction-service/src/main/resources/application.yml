@@ -23,9 +23,11 @@ spring:
     port: ${RABBIT_PORT:5672}
     username: ${RABBIT_USER:bta}
     password: ${RABBIT_PASSWORD:bta-dev-password}
+    # The outbox publisher waits for the broker to confirm each batch before marking it sent.
+    publisher-confirm-type: simple
     listener:
       simple:
-        # A message that cannot be handled is logged and dropped, not redelivered forever.
+        # A message the consumer gives up on goes to its dead-letter queue, not back to the front.
         default-requeue-rejected: false
   mvc:
     problemdetails:

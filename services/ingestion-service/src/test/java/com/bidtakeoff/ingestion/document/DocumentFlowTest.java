@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
@@ -22,13 +23,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.core.Message;
+import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
@@ -39,9 +44,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import com.bidtakeoff.messaging.EventHousekeeping;
 import com.bidtakeoff.messaging.OutboxEvent;
 import com.bidtakeoff.messaging.OutboxPublisher;
 import com.bidtakeoff.messaging.OutboxRepository;
+import com.bidtakeoff.messaging.ProcessedEvent;
+import com.bidtakeoff.messaging.ProcessedEventRepository;
 import com.bidtakeoff.ingestion.pdf.PageText;
 import com.bidtakeoff.ingestion.pdf.PdfReader;
 import com.bidtakeoff.ingestion.support.IntegrationTest;
@@ -73,6 +81,11 @@ class DocumentFlowTest {
 
     @MockitoBean
     RabbitTemplate rabbit;
+    @Autowired
+    EventHousekeeping housekeeping;
+    @Autowired
+    ProcessedEventRepository processed;
+
     @MockitoBean
     PdfReader reader;
 
@@ -84,6 +97,8 @@ class DocumentFlowTest {
         outbox.deleteAll();
         pages.deleteAll();
         documents.deleteAll();
+        // The publisher sends a batch inside invoke() and waits for confirms; run it on the mock.
+        when(rabbit.invoke(any())).thenAnswer(call -> call.<RabbitOperations.OperationsCallback<?>>getArgument(0).doInRabbit(rabbit));
         when(reader.readPages(any(Path.class))).thenReturn(List.of(
                 PageText.fromTextLayer(1, "SECTION 07 41 13 - METAL ROOF PANELS"),
                 new PageText(2, "R-1 Standing seam roof panels 12,450 SF", PageText.Method.OCR, 91.2, 66.0)));
@@ -159,6 +174,40 @@ class DocumentFlowTest {
         doNothing().when(rabbit).send(anyString(), anyString(), any(Message.class));
         assertThat(publisher.publishBatch()).isEqualTo(1);
         assertThat(outbox.countByPublishedAtIsNull()).isZero();
+    }
+
+    @Test
+    void anEventTheBrokerDidNotConfirmIsNotMarkedSentAndGoesOutAgain() throws Exception {
+        String id = upload(pdf("roof.pdf", "no confirm"));
+        awaitStatus(id, DocumentStatus.READY);
+        // The socket took the message, but the broker never confirmed it.
+        doThrow(new AmqpException("confirms timed out") { }).when(rabbit).waitForConfirmsOrDie(anyLong());
+
+        assertThatThrownBy(() -> publisher.publishBatch()).isInstanceOf(AmqpException.class);
+        assertThat(outbox.countByPublishedAtIsNull()).isEqualTo(1);
+
+        doNothing().when(rabbit).waitForConfirmsOrDie(anyLong());
+        assertThat(publisher.publishBatch()).isEqualTo(1);
+        verify(rabbit, times(2)).send(anyString(), anyString(), any(Message.class));
+        assertThat(outbox.countByPublishedAtIsNull()).isZero();
+    }
+
+    @Test
+    void housekeepingRemovesOldPublishedEventsButNeverOneStillOwedToTheBroker() {
+        Instant longAgo = Instant.now().minus(Duration.ofDays(40));
+        OutboxEvent sent = new OutboxEvent("document.ingested", "{}", longAgo);
+        sent.markPublished(longAgo);
+        OutboxEvent owed = new OutboxEvent("document.ingested", "{}", longAgo);
+        OutboxEvent recent = new OutboxEvent("document.ingested", "{}", Instant.now());
+        recent.markPublished(Instant.now());
+        outbox.saveAll(List.of(sent, owed, recent));
+        processed.saveAll(List.of(new ProcessedEvent(UUID.randomUUID(), longAgo), new ProcessedEvent(UUID.randomUUID(), Instant.now())));
+
+        assertThat(housekeeping.prune()).isEqualTo(2);
+
+        assertThat(outbox.findAll()).extracting(OutboxEvent::getId).containsExactlyInAnyOrder(owed.getId(), recent.getId());
+        assertThat(processed.count()).isEqualTo(1);
+        processed.deleteAll();
     }
 
     @Test

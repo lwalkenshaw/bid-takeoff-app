@@ -1,10 +1,14 @@
 package com.bidtakeoff.messaging;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
@@ -21,4 +25,8 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, java.util.U
     List<OutboxEvent> findTop50ByPublishedAtIsNullOrderByCreatedAt();
 
     long countByPublishedAtIsNull();
+
+    @Modifying
+    @Query("delete from OutboxEvent e where e.publishedAt is not null and e.publishedAt < :cutoff")
+    int deletePublishedBefore(@Param("cutoff") Instant cutoff);
 }

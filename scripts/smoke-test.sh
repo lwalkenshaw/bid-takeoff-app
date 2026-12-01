@@ -155,6 +155,17 @@ echo "ok: answer verified against the page: $(field 'd["answer"]') [\"$(field 'd
 expect "a question with no recording says so" 503 -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" \
   -d '{"question": "What colour are the roof panels?"}' "$GATEWAY/api/search/ask"
 
+# ---- Messaging: every queue has somewhere for failed messages to go, and nothing has gone there ----
+RABBIT="${RABBIT_API_URL:-http://localhost:15672}"
+curl -s -u bta:bta-dev-password -o /tmp/smoke-body "$RABBIT/api/queues"
+for q in extraction.document-ingested search.document-ingested sync.takeoff-approved; do
+  [ "$(field '[x["arguments"].get("x-dead-letter-exchange") for x in d if x["name"] == "'"$q"'"]')" = "['bta.events.dlx']" ] \
+    || { echo "FAIL: queue $q has no dead-letter exchange"; exit 1; }
+  [ "$(field '[x.get("messages", 0) for x in d if x["name"] == "'"$q"'.dlq"]')" = "[0]" ] \
+    || { echo "FAIL: $q.dlq should exist and be empty: $(field '[(x["name"], x.get("messages")) for x in d]')"; exit 1; }
+done
+echo "ok: all three queues dead-letter to their own .dlq, and nothing has been parked"
+
 # ---- Sync: approve the roof takeoff, then watch it reach accounting despite the mock's failures ----
 MOCK="${ACCOUNTING_MOCK_URL:-http://localhost:8090}"
 ESTIMATOR=$(token_for estimator estimator) # a fresh token: the first one may be near its five minutes

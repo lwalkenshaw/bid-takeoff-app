@@ -110,9 +110,14 @@ flowchart LR
   written to an outbox table in the same transaction that marks the document ready. A separate
   publisher relays outbox rows to RabbitMQ and retries until the broker accepts them. So an event
   exists if and only if the change happened, even if the broker is down or the service dies
-  between the two. Delivery is at-least-once: each message carries the event id, and consumers
-  ignore ids they have already handled. The publisher locks rows with `SKIP LOCKED`, so two
+  between the two. A row is marked sent only after the broker confirms the message. Delivery is
+  at-least-once: each message carries the event id, and consumers ignore ids they have already
+  handled. The publisher locks rows with `SKIP LOCKED`, so two
   instances of the service never send the same event at the same moment.
+- **A message that cannot be handled is parked, not dropped.** A consumer retries a failing
+  message a few times with a growing pause, since most failures are a database restarting. If it
+  still fails, or cannot be read at all, the message goes to that queue's dead-letter queue, where
+  it can be inspected and replayed. It never blocks the queue and never loops.
 - **Events carry the page text.** Services that react to a new document need nothing more from
   ingestion: no call back, and no service-to-service credentials.
 - **Uploads are identified by content.** The document id is derived from the file's hash, so

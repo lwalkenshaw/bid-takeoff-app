@@ -23,6 +23,8 @@ spring:
     port: ${RABBIT_PORT:5672}
     username: ${RABBIT_USER:bta}
     password: ${RABBIT_PASSWORD:bta-dev-password}
+    # The outbox publisher waits for the broker to confirm each batch before marking it sent.
+    publisher-confirm-type: simple
   mvc:
     problemdetails:
       # Errors come back as RFC 9457 problem JSON, with the reason in "detail".

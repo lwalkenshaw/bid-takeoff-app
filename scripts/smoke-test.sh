@@ -137,7 +137,7 @@ expect "a takeoff with undecided items cannot be approved" 400 -X POST -H "Autho
 deadline=$((SECONDS + TIMEOUT))
 while :; do
   curl -s -o /tmp/smoke-body -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/search/documents"
-  ready=$(field 'len([x for x in d if x["passages"] > 0 and (x["embedded"] == x["passages"] or x["embeddingError"])])' 2>/dev/null || echo 0)
+  ready=$(field 'len([x for x in d if x["id"] in ("'"$ROOF"'", "'"$SCAN"'") and x["passages"] > 0 and (x["embedded"] == x["passages"] or x["embeddingError"])])' 2>/dev/null || echo 0)
   [ "$ready" = "2" ] && break
   [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: search had not indexed both documents after ${TIMEOUT}s"; cat /tmp/smoke-body; exit 1; }
   sleep 3
@@ -223,5 +223,24 @@ echo "ok: accounting holds exactly one estimate for it, so no retry created a du
 EVENT='{"id":"evt_forged","type":"estimate.failed","createdAt":"2026-01-01T00:00:00Z","data":{"estimateId":"EST-00001","externalId":"'"$ROOF"'"}}'
 expect "an unsigned webhook is refused" 401 -H "Content-Type: application/json" -d "$EVENT" "$GATEWAY/webhooks/accounting"
 expect "a webhook with a forged signature is refused" 401 -H "Content-Type: application/json" -H "X-Accounting-Signature: t=$(date +%s),v1=$(printf '0%.0s' $(seq 64))" -d "$EVENT" "$GATEWAY/webhooks/accounting"
+
+# ---- Tracing: one request id, from the upload, through RabbitMQ, into two other services' logs ----
+# Last, because it adds a document: a copy of a sample with one line appended is a new file to the app.
+if docker compose ps ingestion-service >/dev/null 2>&1; then
+  TRACE="smoke-$(date +%s)-$RANDOM"
+  cp "$ROOT/samples/spec-07-41-13-roof-panels.pdf" /tmp/smoke-trace.pdf && echo "% $TRACE" >> /tmp/smoke-trace.pdf
+  got=$(curl -s -o /tmp/smoke-body -D - -H "Authorization: Bearer $ESTIMATOR" -H "X-Request-Id: $TRACE" -F "file=@/tmp/smoke-trace.pdf" "$GATEWAY/api/ingestion/documents" | tr -d '\r' | awk 'tolower($1) == "x-request-id:" { print $2 }')
+  [ "$got" = "$TRACE" ] || { echo "FAIL: the gateway should echo the request id (got '$got')"; exit 1; }
+  deadline=$((SECONDS + 90))
+  for service in ingestion-service extraction-service search-service; do
+    until docker compose logs --no-color "$service" 2>/dev/null | grep -q "\[$TRACE\]"; do
+      [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: request id $TRACE never appeared in the $service log"; docker compose logs --no-color --tail=15 "$service"; exit 1; }
+      sleep 2
+    done
+  done
+  echo "ok: request id $TRACE is on the log lines of ingestion, extraction and search: across HTTP, a background thread and RabbitMQ"
+else
+  echo "skip: tracing check needs docker compose"
+fi
 
 echo "Smoke test passed."

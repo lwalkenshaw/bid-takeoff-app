@@ -76,3 +76,8 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  pattern:
+    # Every log line starts with the id of the request (or of the event's originating request).
+    correlation: "[%X{requestId:-}] "

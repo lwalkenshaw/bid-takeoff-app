@@ -45,6 +45,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import com.bidtakeoff.common.trace.RequestIdFilter;
 import com.bidtakeoff.messaging.EventHousekeeping;
 import com.bidtakeoff.messaging.OutboxEvent;
 import com.bidtakeoff.messaging.OutboxPublisher;
@@ -96,7 +97,7 @@ class DocumentFlowTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(new RequestIdFilter()).apply(springSecurity()).build();
         outbox.deleteAll();
         pages.deleteAll();
         documents.deleteAll();
@@ -211,6 +212,24 @@ class DocumentFlowTest {
         assertThat(outbox.findAll()).extracting(OutboxEvent::getId).containsExactlyInAnyOrder(owed.getId(), recent.getId());
         assertThat(processed.count()).isEqualTo(1);
         processed.deleteAll();
+    }
+
+    @Test
+    void theRequestIdFollowsTheUploadOntoItsBackgroundThreadAndIntoTheEvent() throws Exception {
+        String json = mvc.perform(multipart(URL).file(pdf("roof.pdf", "traced")).header("X-Request-Id", "req-123").with(estimator()))
+                .andExpect(status().isAccepted())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Request-Id", "req-123"))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(json, "$.id");
+        awaitStatus(id, DocumentStatus.READY);
+
+        // The event was written by the background reader, not by the request thread.
+        assertThat(outbox.findAll().get(0).getCorrelationId()).isEqualTo("req-123");
+
+        publisher.publishBatch();
+        ArgumentCaptor<Message> sent = ArgumentCaptor.forClass(Message.class);
+        verify(rabbit).send(anyString(), anyString(), sent.capture());
+        assertThat(sent.getValue().getMessageProperties().getHeaders()).containsEntry("X-Request-Id", "req-123");
     }
 
     @Test

@@ -107,7 +107,7 @@ class SyncFlowTest {
                 new TakeoffApprovedPayload.Line(1, "07 41 13", "Standing seam roof panels", 12450, "SF", "R-1 | galvalume steel | 24 ga"),
                 new TakeoffApprovedPayload.Line(2, "07 41 13", "Panel ridge cap", 310, "LF", "R-2 | galvalume steel | 24 ga")));
         Message message = MessageBuilder.withBody(json.writeValueAsString(takeoff).getBytes(StandardCharsets.UTF_8))
-                .setContentType("application/json").setMessageId(eventId.toString()).build();
+                .setContentType("application/json").setMessageId(eventId.toString()).setHeader("X-Request-Id", "req-approve-1").build();
         listener.onTakeoffApproved(message);
     }
 
@@ -148,6 +148,19 @@ class SyncFlowTest {
         assertThat((List<Map<String, Object>>) sent.get("lines")).hasSize(2).first()
                 .satisfies(line -> assertThat(line).containsEntry("itemCode", "07 41 13").containsEntry("quantity", 12450.0)
                         .containsEntry("unit", "SF"));
+    }
+
+    @Test
+    void theApprovalsRequestIdStaysWithTheJobAndGoesToAccountingOnALaterAttempt() throws Exception {
+        approve();
+        ACCOUNTING.reply(201, ACCEPTED);
+
+        // The attempt runs on a timer thread with no request in sight; the id comes from the job.
+        sync.runDue();
+
+        job().andExpect(jsonPath("$.requestId").value("req-approve-1"));
+        assertThat(ACCOUNTING.lastRequestId()).isEqualTo("req-approve-1");
+        assertThat(org.slf4j.MDC.get("requestId")).isNull();
     }
 
     @Test

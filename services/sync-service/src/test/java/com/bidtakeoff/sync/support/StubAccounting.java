@@ -23,6 +23,7 @@ public final class StubAccounting {
     private final HttpServer server;
     private final ConcurrentLinkedDeque<Reply> replies = new ConcurrentLinkedDeque<>();
     private final List<Received> received = new CopyOnWriteArrayList<>();
+    private volatile String lastRequestId;
 
     public StubAccounting() {
         try {
@@ -34,6 +35,7 @@ public final class StubAccounting {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             received.add(new Received(exchange.getRequestHeaders().getFirst("Authorization"),
                     exchange.getRequestHeaders().getFirst("Idempotency-Key"), body));
+            lastRequestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
             Reply reply = replies.poll();
             if (reply == null) {
                 reply = new Reply(500, Map.of(), "{\"error\":\"the test queued no reply\"}");
@@ -64,6 +66,11 @@ public final class StubAccounting {
     public StubAccounting reply(int status, Map<String, String> headers, String body) {
         replies.add(new Reply(status, headers, body));
         return this;
+    }
+
+    /** The X-Request-Id header of the most recent request, or null. */
+    public String lastRequestId() {
+        return lastRequestId;
     }
 
     public List<Received> received() {

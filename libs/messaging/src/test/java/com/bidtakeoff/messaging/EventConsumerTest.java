@@ -40,6 +40,18 @@ class EventConsumerTest {
     }
 
     @Test
+    void logsUnderTheIdOfTheRequestThatCausedTheEventAndClearsItAfterwards() {
+        Message message = MessageBuilder.withBody("{\"documentId\":\"doc_1\"}".getBytes(StandardCharsets.UTF_8))
+                .setMessageId(UUID.randomUUID().toString()).setHeader("X-Request-Id", "req-123").build();
+        List<String> seen = new ArrayList<>();
+
+        consumer.handle(message, Body.class, (eventId, body) -> seen.add(org.slf4j.MDC.get("requestId")));
+
+        assertThat(seen).containsExactly("req-123");
+        assertThat(org.slf4j.MDC.get("requestId")).isNull();
+    }
+
+    @Test
     void retriesATemporaryFailureWithAGrowingPauseAndThenSucceeds() {
         int[] calls = {0};
 

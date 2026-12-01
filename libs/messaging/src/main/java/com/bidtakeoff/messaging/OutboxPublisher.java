@@ -72,7 +72,11 @@ public class OutboxPublisher {
     }
 
     private static Message message(OutboxEvent event) {
-        return MessageBuilder.withBody(event.getPayload().getBytes(StandardCharsets.UTF_8))
+        MessageBuilder builder = MessageBuilder.withBody(event.getPayload().getBytes(StandardCharsets.UTF_8));
+        if (event.getCorrelationId() != null) {
+            builder.setHeader(OutboxEvent.CORRELATION_HEADER, event.getCorrelationId());
+        }
+        return builder
                 .setContentType("application/json")
                 .setMessageId(event.getId().toString())
                 // The event type is also the routing key, so consumers bind to the types they care about.

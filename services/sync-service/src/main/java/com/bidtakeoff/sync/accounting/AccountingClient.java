@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
+import com.bidtakeoff.common.trace.RequestId;
 import com.bidtakeoff.sync.SyncProperties;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -37,7 +38,12 @@ public class AccountingClient {
     }
 
     public AttemptResult createEstimate(String payloadJson, String idempotencyKey) {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(properties.accountingUrl() + "/v1/estimates"))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(properties.accountingUrl() + "/v1/estimates"));
+        if (RequestId.current() != null) {
+            // So accounting's logs and ours can be matched up when a posting is disputed.
+            builder.header(RequestId.HEADER, RequestId.current());
+        }
+        HttpRequest request = builder
                 .timeout(Duration.ofMillis(properties.timeoutMs()))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + properties.accountingApiKey())

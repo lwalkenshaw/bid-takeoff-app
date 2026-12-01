@@ -5,6 +5,7 @@ import java.util.function.BiConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,24 @@ public class EventConsumer {
             log.error("Parking an unreadable {} message: {}", type.getSimpleName(), e.getMessage());
             throw new AmqpRejectAndDontRequeueException("Unreadable message", e);
         }
+        // The id of the request that caused this event goes on every log line written while handling it.
+        Object correlation = message.getMessageProperties().getHeaders().get(OutboxEvent.CORRELATION_HEADER);
+        String previous = MDC.get(OutboxEvent.CORRELATION_KEY);
+        if (correlation != null) {
+            MDC.put(OutboxEvent.CORRELATION_KEY, correlation.toString());
+        }
+        try {
+            attempt(eventId, body, handler);
+        } finally {
+            if (previous == null) {
+                MDC.remove(OutboxEvent.CORRELATION_KEY);
+            } else {
+                MDC.put(OutboxEvent.CORRELATION_KEY, previous);
+            }
+        }
+    }
+
+    private <T> void attempt(UUID eventId, T body, BiConsumer<UUID, T> handler) {
         for (int attempt = 1; ; attempt++) {
             try {
                 handler.accept(eventId, body);

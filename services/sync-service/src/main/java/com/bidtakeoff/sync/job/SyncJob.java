@@ -2,6 +2,8 @@ package com.bidtakeoff.sync.job;
 
 import java.time.Instant;
 
+import com.bidtakeoff.common.trace.RequestId;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -58,6 +60,9 @@ public class SyncJob {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "correlation_id")
+    private String correlationId;
+
     protected SyncJob() {
         // for JPA
     }
@@ -74,6 +79,12 @@ public class SyncJob {
         this.nextAttemptAt = now;
         this.createdAt = now;
         this.updatedAt = now;
+        // The approval's request id, as it arrived with the event.
+        this.correlationId = RequestId.current();
+    }
+
+    public String getCorrelationId() {
+        return correlationId;
     }
 
     /** Takes the job for one attempt. Until the lease runs out, no other worker will pick it up. */

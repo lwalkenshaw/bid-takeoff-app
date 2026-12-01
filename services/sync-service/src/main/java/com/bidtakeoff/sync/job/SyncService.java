@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.bidtakeoff.common.trace.RequestId;
 import com.bidtakeoff.messaging.ProcessedEvent;
 import com.bidtakeoff.messaging.ProcessedEventRepository;
 import com.bidtakeoff.messaging.TakeoffApprovedPayload;
@@ -80,7 +81,7 @@ public class SyncService {
         return true;
     }
 
-    private record Claim(String documentId, String payloadJson, String idempotencyKey, int attempt) {
+    private record Claim(String documentId, String payloadJson, String idempotencyKey, int attempt, String requestId) {
     }
 
     /**
@@ -95,14 +96,17 @@ public class SyncService {
             List<Claim> taken = new ArrayList<>();
             for (SyncJob job : jobs.findTop10ByStatusAndNextAttemptAtLessThanEqualOrderByNextAttemptAt(SyncStatus.PENDING, now)) {
                 int attempt = job.claim(now, now.plusMillis(properties.leaseMs()));
-                taken.add(new Claim(job.getDocumentId(), job.getPayloadJson(), job.getIdempotencyKey(), attempt));
+                taken.add(new Claim(job.getDocumentId(), job.getPayloadJson(), job.getIdempotencyKey(), attempt, job.getCorrelationId()));
             }
             return taken;
         });
         for (Claim claim : claims) {
-            AttemptResult result = accounting.createEstimate(claim.payloadJson(), claim.idempotencyKey());
-            transaction.executeWithoutResult(status -> jobs.findById(claim.documentId())
-                    .ifPresent(job -> record(job, claim.attempt(), result)));
+            // The attempt happens on a timer thread, long after the approval; put its id back on the logs.
+            RequestId.with(claim.requestId(), () -> {
+                AttemptResult result = accounting.createEstimate(claim.payloadJson(), claim.idempotencyKey());
+                transaction.executeWithoutResult(status -> jobs.findById(claim.documentId())
+                        .ifPresent(job -> record(job, claim.attempt(), result)));
+            });
         }
         return claims.size();
     }
@@ -204,6 +208,6 @@ public class SyncService {
         return new SyncViews.Job(job.getDocumentId(), job.getProjectName(), job.getApprovedBy(), job.getStatus(),
                 job.getLineCount(), job.getAttempts(), job.getStatus() == SyncStatus.PENDING ? job.getNextAttemptAt() : null,
                 job.getEstimateId(), job.getLastError(), job.getIdempotencyKey(), history(job), job.getCreatedAt(),
-                job.getUpdatedAt());
+                job.getUpdatedAt(), job.getCorrelationId());
     }
 }

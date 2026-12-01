@@ -133,6 +133,12 @@ flowchart LR
 - **External tools cannot hang a request.** poppler and Tesseract run with a timeout that is
   enforced: their output is drained on another thread, and a tool that overruns is killed along
   with anything it started.
+- **One id follows a request everywhere.** The gateway gives every request an `X-Request-Id` and
+  returns it to the caller. Each service puts it on its log lines, keeps it when work moves to a
+  background thread, stores it with the outbox event, and sends it as a message header; the
+  consumer logs under it too. The sync job keeps it for attempts made minutes later and passes it
+  to accounting. Searching the logs for one id shows an upload or an approval end to end. It is
+  correlation, not full tracing: there are no spans or timings.
 - **Events carry the page text.** Services that react to a new document need nothing more from
   ingestion: no call back, and no service-to-service credentials.
 - **Uploads are identified by content.** The document id is derived from the file's hash, so

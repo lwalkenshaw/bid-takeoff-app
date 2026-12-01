@@ -58,6 +58,21 @@ class GatewaySecurityTest {
     }
 
     @Test
+    void everyResponseCarriesARequestIdEvenWhenTheRequestIsRejected() {
+        client.get().uri("/api/ingestion/ping").exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().value("X-Request-Id", id -> assertThat(id).matches("[0-9a-f-]{36}"));
+    }
+
+    @Test
+    void aCallersOwnRequestIdIsKeptIfItIsSafeToLogAndReplacedIfNot() {
+        client.get().uri("/api/ingestion/ping").header("X-Request-Id", "bug-report-4711").exchange()
+                .expectHeader().valueEquals("X-Request-Id", "bug-report-4711");
+        client.get().uri("/api/ingestion/ping").header("X-Request-Id", "two words; DROP").exchange()
+                .expectHeader().value("X-Request-Id", id -> assertThat(id).matches("[0-9a-f-]{36}"));
+    }
+
+    @Test
     void webhooksPassWithoutATokenBecauseTheirSignatureIsCheckedByTheService() {
         // No registry in this test, so the route cannot be resolved; what matters is that security let it through.
         client.post().uri("/webhooks/accounting").exchange()

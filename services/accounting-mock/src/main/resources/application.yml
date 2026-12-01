@@ -6,10 +6,10 @@ spring:
     name: accounting-mock
 
 mock:
-  api-key: ${ACCOUNTING_API_KEY:dev-accounting-key}
+  api-key: ${ACCOUNTING_API_KEY}
   # Where estimate.posted events are sent. Empty switches webhooks off.
   webhook-url: ${WEBHOOK_URL:http://localhost:8080/webhooks/accounting}
-  webhook-secret: ${ACCOUNTING_WEBHOOK_SECRET:dev-webhook-secret}
+  webhook-secret: ${ACCOUNTING_WEBHOOK_SECRET}
   # Chance of a 503 before anything is committed.
   failure-rate: ${FAILURE_RATE:0.3}
   # Chance the estimate is committed but the response is lost (504). A retry must not duplicate it.

@@ -17,8 +17,7 @@ x-service-env: &service-env
 
 x-data-env: &data-env
   DB_URL: jdbc:postgresql://postgres:5432/bta
-  DB_USER: bta
-  DB_PASSWORD: bta-dev-password
+  # DB_USER and DB_PASSWORD are set per service: each has its own login, with rights in its own schema only.
   RABBIT_HOST: rabbitmq
   RABBIT_USER: bta
   RABBIT_PASSWORD: bta-dev-password
@@ -86,6 +85,8 @@ services:
         APT_MIRROR: ${APT_MIRROR:-}
     environment:
       <<: [*service-env, *data-env]
+      DB_USER: ingestion
+      DB_PASSWORD: ingestion-dev-password
       DATA_DIR: /data
     volumes:
       - ingestion-data:/data
@@ -103,6 +104,8 @@ services:
       args: { MODULE: extraction-service }
     environment:
       <<: [*service-env, *data-env]
+      DB_USER: extraction
+      DB_PASSWORD: extraction-dev-password
       # replay needs no key: it answers from the recorded responses bundled with the service.
       # Put LLM_MODE=live and ANTHROPIC_API_KEY in a .env file to extract any document.
       LLM_MODE: ${LLM_MODE:-replay}
@@ -124,6 +127,8 @@ services:
       args: { MODULE: search-service }
     environment:
       <<: [*service-env, *data-env]
+      DB_USER: search
+      DB_PASSWORD: search-dev-password
       # local = embeddings computed inside the service; the model is downloaded once into the volume.
       EMBEDDINGS_MODE: ${EMBEDDINGS_MODE:-local}
       EMBEDDINGS_CACHE_DIR: /data/embedding-model
@@ -148,6 +153,8 @@ services:
       args: { MODULE: sync-service }
     environment:
       <<: [*service-env, *data-env]
+      DB_USER: sync
+      DB_PASSWORD: sync-dev-password
       ACCOUNTING_URL: http://accounting-mock:8090
       ACCOUNTING_API_KEY: dev-accounting-key
       ACCOUNTING_WEBHOOK_SECRET: dev-webhook-secret

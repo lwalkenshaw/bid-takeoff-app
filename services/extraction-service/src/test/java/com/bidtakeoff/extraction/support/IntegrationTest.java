@@ -16,6 +16,8 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "spring.datasource.password=unused-the-test-container-supplies-it",
+        "spring.rabbitmq.password=unused-no-broker-in-tests",
         "management.health.rabbit.enabled=false",
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "app.outbox.poll-ms=3600000",

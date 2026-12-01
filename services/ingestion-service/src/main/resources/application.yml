@@ -7,7 +7,9 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bta}
     username: ${DB_USER:bta}
-    password: ${DB_PASSWORD:bta-dev-password}
+    # Secrets have no default: with one missing the service refuses to start, rather than
+    # running on a password that is written in this repository.
+    password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
@@ -22,7 +24,7 @@ spring:
     host: ${RABBIT_HOST:localhost}
     port: ${RABBIT_PORT:5672}
     username: ${RABBIT_USER:bta}
-    password: ${RABBIT_PASSWORD:bta-dev-password}
+    password: ${RABBIT_PASSWORD}
     # The outbox publisher waits for the broker to confirm each batch before marking it sent.
     publisher-confirm-type: simple
   mvc:
@@ -48,6 +50,8 @@ app:
     # The issuer is what the browser saw when it logged in; the keys are fetched internally.
     issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
     jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}
+    # Tokens must name this API in their "aud" claim; one issued for another application is refused.
+    audience: ${KEYCLOAK_AUDIENCE:bta-api}
 
 eureka:
   client:

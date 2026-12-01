@@ -101,11 +101,18 @@ flowchart LR
 - **Two Keycloak addresses, on purpose.** The browser logs in through `localhost:8081`, so that is
   the issuer written into every token. Services fetch the signing keys over the compose network
   (`keycloak:8080`). Each service is configured with both, and validates the issuer claim.
+- **A token must be meant for this API.** Besides signature, expiry and issuer, the gateway and
+  every service require `bta-api` in the token's audience. A token Keycloak issued to some other
+  application in the realm is refused, even with the right role.
+- **Secrets have no defaults in the code.** Passwords, the accounting key and the webhook secret
+  come from the environment. With one missing, a service refuses to start; it never falls back to
+  a value written in this repository. The development values live in `docker-compose.yml` only.
 - **No secret in the browser.** The Angular app is a public client using the authorization code
   flow with PKCE. Tokens are kept in memory, and the interceptor only attaches them to `/api/`.
 - **No CORS.** nginx serves the app and proxies `/api` on the same origin.
-- **One schema per service** in one Postgres instance: cheap to run locally, and each service
-  still owns its tables.
+- **One schema and one database login per service**, in one Postgres instance. A service has
+  rights in its own schema and none in the others, so the boundary is enforced by the database.
+  The smoke test logs in as one service and checks that it is denied another's tables.
 - **Transactional outbox.** When a document's pages have been read, the `document.ingested` event is
   written to an outbox table in the same transaction that marks the document ready. A separate
   publisher relays outbox rows to RabbitMQ and retries until the broker accepts them. So an event

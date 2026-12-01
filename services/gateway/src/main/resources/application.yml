@@ -18,6 +18,8 @@ app:
     # The issuer is what the browser saw when it logged in; the keys are fetched internally.
     issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
     jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}
+    # Tokens must name this API in their "aud" claim; one issued for another application is refused.
+    audience: ${KEYCLOAK_AUDIENCE:bta-api}
 
 management:
   endpoints:

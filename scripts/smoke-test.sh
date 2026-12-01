@@ -43,6 +43,14 @@ wait_for gateway "$GATEWAY/actuator/health" 200
 wait_for web "$WEB/" 200
 
 ESTIMATOR=$(token_for estimator estimator)
+python3 - "$ESTIMATOR" <<'PY' || { echo "FAIL: the token should name bta-api in its audience"; exit 1; }
+import base64, json, sys
+payload = sys.argv[1].split(".")[1]
+claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+aud = claims.get("aud")
+sys.exit(0 if "bta-api" in (aud if isinstance(aud, list) else [aud]) else 1)
+PY
+echo "ok: tokens are issued for the bta-api audience, which the gateway and every service require"
 VIEWER=$(token_for viewer viewer)
 [ -n "$ESTIMATOR" ] || { echo "FAIL: Keycloak gave no token for estimator"; exit 1; }
 [ -n "$VIEWER" ] || { echo "FAIL: Keycloak gave no token for viewer"; exit 1; }
@@ -154,6 +162,20 @@ expect "a recorded question is answered" 200 -H "Authorization: Bearer $ESTIMATO
 echo "ok: answer verified against the page: $(field 'd["answer"]') [\"$(field 'd["citations"][0]["quote"]')\", page $(field 'd["citations"][0]["page"]')]"
 expect "a question with no recording says so" 503 -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" \
   -d '{"question": "What colour are the roof panels?"}' "$GATEWAY/api/search/ask"
+
+# ---- Database: each service can use its own schema and none of the others ----
+if docker compose ps postgres >/dev/null 2>&1; then
+  # "|| true": psql exits non-zero when a statement is refused, and that refusal is what is being checked.
+  as() { docker compose exec -T -e PGPASSWORD="$1-dev-password" postgres psql -h localhost -U "$1" -d bta -tAc "$2" 2>&1 || true; }
+  denied() { case "$(as "$1" "$2")" in *"permission denied"*) return 0 ;; *) return 1 ;; esac; }
+  [ "$(as ingestion 'select count(*) >= 0 from ingestion.document')" = "t" ] || { echo "FAIL: ingestion cannot read its own schema: $(as ingestion 'select 1 from ingestion.document limit 1')"; exit 1; }
+  denied ingestion 'select count(*) from extraction.takeoff' || { echo "FAIL: ingestion should not be able to read extraction's tables"; exit 1; }
+  denied sync 'select count(*) from search.passage' || { echo "FAIL: sync should not be able to read search's tables"; exit 1; }
+  denied extraction 'create table public.intruder (id int)' || { echo "FAIL: a service should not be able to create tables in the shared schema"; exit 1; }
+  echo "ok: each service logs in as its own database user and is denied the other schemas"
+else
+  echo "skip: database isolation check needs docker compose"
+fi
 
 # ---- Messaging: every queue has somewhere for failed messages to go, and nothing has gone there ----
 RABBIT="${RABBIT_API_URL:-http://localhost:15672}"

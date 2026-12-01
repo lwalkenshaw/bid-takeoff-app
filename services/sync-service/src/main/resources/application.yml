@@ -4,6 +4,33 @@ server:
 spring:
   application:
     name: sync-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bta}
+    username: ${DB_USER:bta}
+    password: ${DB_PASSWORD:bta-dev-password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: sync
+  flyway:
+    default-schema: sync
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: ${RABBIT_PORT:5672}
+    username: ${RABBIT_USER:bta}
+    password: ${RABBIT_PASSWORD:bta-dev-password}
+    listener:
+      simple:
+        # A message that cannot be handled is logged and dropped, not redelivered forever.
+        default-requeue-rejected: false
+  mvc:
+    problemdetails:
+      # Errors come back as RFC 9457 problem JSON, with the reason in "detail".
+      enabled: true
 
 eureka:
   client:
@@ -14,7 +41,26 @@ eureka:
     prefer-ip-address: true
 
 app:
+  sync:
+    accounting-url: ${ACCOUNTING_URL:http://localhost:8090}
+    accounting-api-key: ${ACCOUNTING_API_KEY:dev-accounting-key}
+    # Shared with accounting; proves a webhook really came from it.
+    webhook-secret: ${ACCOUNTING_WEBHOOK_SECRET:dev-webhook-secret}
+    timeout-ms: 10000
+    max-attempts: ${SYNC_MAX_ATTEMPTS:8}
+    # Retry delays: 500 ms, 1 s, 2 s ... capped at 8 s, each with jitter. A 429 uses Retry-After instead.
+    base-delay-ms: 500
+    max-delay-ms: 8000
+    # An attempt that has not reported back within this time is assumed dead and tried again.
+    lease-ms: 60000
+    poll-ms: 1000
+    # A webhook signed more than this long ago is refused, so a captured one cannot be replayed later.
+    webhook-tolerance-seconds: 300
+  outbox:
+    poll-ms: 1000
   security:
+    # Webhooks carry no bearer token; their signature is checked in the controller.
+    public-paths: /webhooks/**
     # The issuer is what the browser saw when it logged in; the keys are fetched internally.
     issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
     jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}

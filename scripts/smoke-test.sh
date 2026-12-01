@@ -154,4 +154,40 @@ echo "ok: answer verified against the page: $(field 'd["answer"]') [\"$(field 'd
 expect "a question with no recording says so" 503 -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" \
   -d '{"question": "What colour are the roof panels?"}' "$GATEWAY/api/search/ask"
 
+# ---- Sync: approve the roof takeoff, then watch it reach accounting despite the mock's failures ----
+MOCK="${ACCOUNTING_MOCK_URL:-http://localhost:8090}"
+ESTIMATOR=$(token_for estimator estimator) # a fresh token: the first one may be near its five minutes
+api() { curl -s -o /tmp/smoke-body -w '%{http_code}' -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" "$@"; }
+
+api "$GATEWAY/api/extraction/takeoffs/$ROOF" >/dev/null
+if [ "$(field 'd["status"]')" = "REVIEW" ]; then
+  for item in $(field '" ".join(i["id"] for i in d["items"] if i["status"] != "APPROVED")'); do
+    [ "$(api -X POST "$GATEWAY/api/extraction/takeoffs/$ROOF/items/$item/approve")" = "200" ] || { echo "FAIL: could not approve $item"; cat /tmp/smoke-body; exit 1; }
+  done
+  [ "$(api -X POST "$GATEWAY/api/extraction/takeoffs/$ROOF/approve")" = "200" ] || { echo "FAIL: could not approve the takeoff"; cat /tmp/smoke-body; exit 1; }
+  echo "ok: roof takeoff approved"
+else
+  echo "ok: roof takeoff was already approved (the stack has been tested before)"
+fi
+
+deadline=$((SECONDS + TIMEOUT))
+while :; do
+  code=$(api "$GATEWAY/api/sync/jobs/$ROOF")
+  status=""; [ "$code" = "200" ] && status=$(field 'd["status"]')
+  [ "$status" = "POSTED" ] && break
+  [ "$status" = "FAILED" ] && { echo "FAIL: sync failed: $(field 'd["lastError"]')"; cat /tmp/smoke-body; exit 1; }
+  [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: sync was not posted after ${TIMEOUT}s (HTTP $code, status $status)"; cat /tmp/smoke-body; exit 1; }
+  sleep 2
+done
+echo "ok: takeoff posted to accounting as $(field 'd["estimateId"]') after $(field 'd["attempts"]') attempt(s), confirmed by signed webhook"
+field '"\n".join("    " + h["event"] for h in d["history"])'
+
+curl -s -o /tmp/smoke-body "$MOCK/v1/estimates"
+[ "$(field 'len([e for e in d if e["externalId"] == "'"$ROOF"'"])')" = "1" ] || { echo "FAIL: accounting should hold exactly one estimate for the takeoff"; cat /tmp/smoke-body; exit 1; }
+echo "ok: accounting holds exactly one estimate for it, so no retry created a duplicate"
+
+EVENT='{"id":"evt_forged","type":"estimate.failed","createdAt":"2026-01-01T00:00:00Z","data":{"estimateId":"EST-00001","externalId":"'"$ROOF"'"}}'
+expect "an unsigned webhook is refused" 401 -H "Content-Type: application/json" -d "$EVENT" "$GATEWAY/webhooks/accounting"
+expect "a webhook with a forged signature is refused" 401 -H "Content-Type: application/json" -H "X-Accounting-Signature: t=$(date +%s),v1=$(printf '0%.0s' $(seq 64))" -d "$EVENT" "$GATEWAY/webhooks/accounting"
+
 echo "Smoke test passed."

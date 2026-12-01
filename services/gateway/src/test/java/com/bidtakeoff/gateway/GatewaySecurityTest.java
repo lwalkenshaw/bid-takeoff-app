@@ -53,6 +53,14 @@ class GatewaySecurityTest {
                         org.assertj.core.groups.Tuple.tuple("ingestion", "lb://ingestion-service"),
                         org.assertj.core.groups.Tuple.tuple("extraction", "lb://extraction-service"),
                         org.assertj.core.groups.Tuple.tuple("search", "lb://search-service"),
-                        org.assertj.core.groups.Tuple.tuple("sync", "lb://sync-service"));
+                        org.assertj.core.groups.Tuple.tuple("sync", "lb://sync-service"),
+                        org.assertj.core.groups.Tuple.tuple("webhooks", "lb://sync-service"));
+    }
+
+    @Test
+    void webhooksPassWithoutATokenBecauseTheirSignatureIsCheckedByTheService() {
+        // No registry in this test, so the route cannot be resolved; what matters is that security let it through.
+        client.post().uri("/webhooks/accounting").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
     }
 }

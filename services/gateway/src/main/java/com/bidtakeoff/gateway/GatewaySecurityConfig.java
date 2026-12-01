@@ -26,6 +26,9 @@ class GatewaySecurityConfig {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        // Webhooks come from accounting, not from a logged-in user. The sync service
+                        // verifies their signature; without a valid one they change nothing.
+                        .pathMatchers("/webhooks/**").permitAll()
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();

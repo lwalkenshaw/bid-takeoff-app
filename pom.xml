@@ -26,6 +26,7 @@
     <module>services/extraction-service</module>
     <module>services/search-service</module>
     <module>services/sync-service</module>
+    <module>services/accounting-mock</module>
   </modules>
 
   <properties>

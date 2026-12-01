@@ -146,7 +146,11 @@ services:
     build:
       context: .
       args: { MODULE: sync-service }
-    environment: *service-env
+    environment:
+      <<: [*service-env, *data-env]
+      ACCOUNTING_URL: http://accounting-mock:8090
+      ACCOUNTING_API_KEY: dev-accounting-key
+      ACCOUNTING_WEBHOOK_SECRET: dev-webhook-secret
     depends_on:
       discovery:
         condition: service_started
@@ -154,6 +158,22 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
+  # A stand-in for the accounting system. Unreliable on purpose: it fails at random, loses
+  # responses after committing, rate limits, and delivers webhooks twice.
+  accounting-mock:
+    build:
+      context: .
+      args: { MODULE: accounting-mock }
+    environment:
+      ACCOUNTING_API_KEY: dev-accounting-key
+      ACCOUNTING_WEBHOOK_SECRET: dev-webhook-secret
+      # Webhooks come in through the gateway, like any outside caller.
+      WEBHOOK_URL: http://gateway:8080/webhooks/accounting
+      FAILURE_RATE: ${FAILURE_RATE:-0.3}
+      LOST_RESPONSE_RATE: ${LOST_RESPONSE_RATE:-0.2}
+      DUPLICATE_WEBHOOK_RATE: ${DUPLICATE_WEBHOOK_RATE:-0.5}
+    ports: ["8090:8090"]
 
   web:
     build: ./web

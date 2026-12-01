@@ -1,0 +1,28 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: accounting-mock
+
+mock:
+  api-key: ${ACCOUNTING_API_KEY:dev-accounting-key}
+  # Where estimate.posted events are sent. Empty switches webhooks off.
+  webhook-url: ${WEBHOOK_URL:http://localhost:8080/webhooks/accounting}
+  webhook-secret: ${ACCOUNTING_WEBHOOK_SECRET:dev-webhook-secret}
+  # Chance of a 503 before anything is committed.
+  failure-rate: ${FAILURE_RATE:0.3}
+  # Chance the estimate is committed but the response is lost (504). A retry must not duplicate it.
+  lost-response-rate: ${LOST_RESPONSE_RATE:0.2}
+  # Chance each webhook is delivered twice.
+  duplicate-webhook-rate: ${DUPLICATE_WEBHOOK_RATE:0.5}
+  webhook-delay-ms: ${WEBHOOK_DELAY_MS:2000}
+  # Token bucket: this many requests at once, refilled at this many per second.
+  rate-limit-burst: ${RATE_LIMIT_BURST:2}
+  rate-limit-per-sec: ${RATE_LIMIT_PER_SEC:0.5}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

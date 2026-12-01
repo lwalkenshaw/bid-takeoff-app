@@ -20,6 +20,7 @@ class RouteConfig {
                 .route("extraction", route -> route.path("/api/extraction/**").uri("lb://extraction-service"))
                 .route("search", route -> route.path("/api/search/**").uri("lb://search-service"))
                 .route("sync", route -> route.path("/api/sync/**").uri("lb://sync-service"))
+                .route("webhooks", route -> route.path("/webhooks/**").uri("lb://sync-service"))
                 .build();
     }
 }

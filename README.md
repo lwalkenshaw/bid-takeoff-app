@@ -5,8 +5,8 @@ This is the Angular and Spring Cloud version of
 [bid-takeoff-assistant](https://github.com/lwalkenshaw/bid-takeoff-assistant), split into services
 behind a gateway, with login through Keycloak.
 
-**Status: being ported one service at a time.** The platform, document ingestion, extraction and search
-work today;
+**Status: being ported one service at a time.** Every service works today; the review screens in the
+Angular app are next;
 see [Roadmap](#roadmap) for the rest.
 
 ## Run it
@@ -36,6 +36,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 | http://localhost:8761 | Eureka dashboard: which services are registered |
 | http://localhost:8081 | Keycloak admin console (`admin` / `admin`) |
 | http://localhost:15672 | RabbitMQ management (`bta` / `bta-dev-password`) |
+| http://localhost:8090/v1/estimates | What the mock accounting system has received |
 
 Check the running stack end to end:
 
@@ -61,6 +62,8 @@ flowchart LR
   I & X & S & Y -.signing keys.-> K
   I & X & S & Y --- P[(Postgres + pgvector<br/>one schema per service)]
   I & X & S & Y --- R[[RabbitMQ]]
+  Y -->|estimate + idempotency key| A[accounting-mock]
+  A -.->|signed webhook| G
 ```
 
 | Path | What it does |
@@ -71,6 +74,7 @@ flowchart LR
 | `services/extraction-service` | Proposes takeoff line items with Claude (Spring AI) and checks each against the page. |
 | `services/search-service` | Hybrid search over passages (keyword plus pgvector) and answers grounded in them. |
 | `services/sync-service` | Posts approved takeoffs to accounting, idempotently, and receives its webhooks. |
+| `services/accounting-mock` | Stand-in for the accounting system, unreliable on purpose: random 503s, lost responses, rate limits, duplicate webhooks. Not any real vendor's API. |
 | `libs/common` | Shared security: how a Keycloak token becomes an authenticated estimator. |
 | `libs/messaging` | The outbox, the event names and payloads, and the record of events already handled. |
 | `web` | Angular app, built into an nginx image that also proxies `/api` to the gateway. |
@@ -132,6 +136,21 @@ flowchart LR
   quote them. Code then checks that every quote is in a retrieved passage and every number in the
   answer is in a quote. Otherwise the answer comes back as unverified, with the reason. An
   unanswerable question returns "not in the documents" instead of a guess.
+- **Retries live in the database, not in a loop.** An approved takeoff becomes a job row with a
+  next-attempt time. A worker takes due jobs with `SKIP LOCKED`, makes one attempt, and records the
+  outcome: done, failed for good (a 4xx is never retried), or due again after exponential backoff
+  with jitter, or after `Retry-After` on a 429. A restart loses nothing, and an attempt that never
+  reports back is retried when its lease runs out.
+- **One idempotency key per takeoff.** Every attempt, automatic or manual, sends the same key and
+  the same bytes. When accounting commits an estimate but the response is lost, the retry gets the
+  first estimate back instead of creating a second. The smoke test checks that accounting ends up
+  with exactly one.
+- **Webhooks are signed, and trusted for nothing else.** Accounting confirms posting by webhook. It
+  is the only route without a bearer token, at the gateway and at the service, so it is verified by
+  an HMAC over the timestamp and the raw body, compared in constant time. A stale timestamp is
+  refused, so a captured request cannot be replayed. Each event id is applied once; a repeat
+  delivery is acknowledged and ignored. The webhook may arrive before the response it confirms,
+  and the job handles either order.
 - **Spring AI without its auto-configuration.** The chat client is built by hand, and only in live
   or record mode, so the service starts with no key.
 - **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
@@ -149,6 +168,8 @@ CI runs all three on every push: it builds every image, starts the whole stack, 
 Keycloak, calls each service through the gateway, uploads both sample PDFs to check that one is
 read from its text layer and the other by OCR, waits for extraction to turn each into a takeoff, then
 searches both by keyword and by meaning and asks a question whose answer is verified against the page.
+Last, it approves a takeoff and waits for the sync service to get it into the mock accounting system
+exactly once, and checks that unsigned and forged webhooks are refused.
 
 Service tests run against a real Postgres (with pgvector, for search) started by Testcontainers, so they need Docker. The PDF
 reader tests use the real `poppler-utils` and `tesseract-ocr` binaries and skip where those are not
@@ -160,6 +181,6 @@ installed.
 - [x] Ingestion: upload, text layer, OCR for scans, `document.ingested` through a transactional outbox
 - [x] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code, and a review API
 - [x] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
-- [ ] Sync: idempotent posting with retries, signed webhooks
+- [x] Sync: idempotent posting with retries, signed webhooks
 - [ ] Review UI: source pane, item editor, approvals
 - [ ] Evals and recorded model fixtures, so CI needs no API key

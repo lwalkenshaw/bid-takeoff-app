@@ -1,5 +1,7 @@
 package com.bidtakeoff.common.security;
 
+import java.util.List;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -8,5 +10,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * In Docker those differ (localhost:8081 versus keycloak:8080).
  */
 @ConfigurationProperties("app.security")
-public record SecurityProperties(String issuer, String jwkSetUri) {
+public record SecurityProperties(String issuer, String jwkSetUri, List<String> publicPaths) {
+
+    /**
+     * @param publicPaths paths that need no token because the caller authenticates another way,
+     *                    such as a webhook verified by its signature. Empty for most services.
+     */
+    public SecurityProperties {
+        publicPaths = publicPaths == null ? List.of() : List.copyOf(publicPaths);
+    }
 }

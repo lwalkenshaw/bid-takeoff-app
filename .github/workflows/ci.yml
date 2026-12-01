@@ -87,7 +87,7 @@ jobs:
         run: |
           {
             echo "--- docker compose ps ---"; docker compose ps -a
-            for s in keycloak discovery gateway ingestion-service extraction-service search-service sync-service web; do
+            for s in keycloak discovery gateway ingestion-service extraction-service search-service sync-service accounting-mock web; do
               echo "--- $s (last 40 lines) ---"; docker compose logs --no-color --tail=40 "$s" 2>&1
             done
           } >> stack.log

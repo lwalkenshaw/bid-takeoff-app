@@ -1,0 +1,236 @@
+package com.bidtakeoff.extraction.takeoff;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.bidtakeoff.extraction.Json;
+import com.bidtakeoff.extraction.model.Flag;
+import com.bidtakeoff.extraction.model.ItemEdit;
+import com.bidtakeoff.extraction.model.ItemStatus;
+import com.bidtakeoff.messaging.DocumentIngestedPayload;
+import com.bidtakeoff.messaging.Events;
+import com.bidtakeoff.messaging.OutboxEvent;
+import com.bidtakeoff.messaging.OutboxRepository;
+import com.bidtakeoff.messaging.ProcessedEvent;
+import com.bidtakeoff.messaging.ProcessedEventRepository;
+import com.bidtakeoff.messaging.TakeoffApprovedPayload;
+
+@Service
+public class TakeoffService {
+
+    private final TakeoffRepository takeoffs;
+    private final TakeoffItemRepository items;
+    private final ProcessedEventRepository processed;
+    private final OutboxRepository outbox;
+    private final Json json;
+    private final Clock clock;
+
+    public TakeoffService(TakeoffRepository takeoffs, TakeoffItemRepository items, ProcessedEventRepository processed,
+            OutboxRepository outbox, Json json, Clock clock) {
+        this.takeoffs = takeoffs;
+        this.items = items;
+        this.processed = processed;
+        this.outbox = outbox;
+        this.json = json;
+        this.clock = clock;
+    }
+
+    /**
+     * Records a newly ingested document. Returns false when this event was already handled:
+     * delivery is at-least-once, so the same event can arrive twice and must only count once.
+     */
+    @Transactional
+    public boolean accept(UUID eventId, DocumentIngestedPayload document) {
+        if (processed.existsById(eventId)) {
+            return false;
+        }
+        processed.save(new ProcessedEvent(eventId, clock.instant()));
+        if (!takeoffs.existsById(document.documentId())) {
+            takeoffs.save(new Takeoff(document.documentId(), document.filename(), document.sha256(),
+                    json.write(document.pages())));
+        }
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    public TakeoffViews.Detail get(String documentId) {
+        Takeoff takeoff = find(documentId);
+        List<TakeoffViews.Item> views = items.findByDocumentIdOrderByPosition(documentId).stream().map(this::view).toList();
+        TakeoffViews.Run run = takeoff.getExtractedAt() == null ? null
+                : new TakeoffViews.Run(takeoff.getProvider(), takeoff.getModel(), takeoff.getPromptVersion(),
+                        takeoff.getExtractedAt(), takeoff.getDurationMs(), json.strings(takeoff.getNotesJson()),
+                        json.rejected(takeoff.getRejectedJson()));
+        return new TakeoffViews.Detail(takeoff.getDocumentId(), takeoff.getFilename(), takeoff.getStatus(),
+                takeoff.getError(), run, views);
+    }
+
+    /** Marks a takeoff for re-extraction. The caller then starts the run. */
+    @Transactional
+    public void prepareReextract(String documentId) {
+        Takeoff takeoff = find(documentId);
+        if (takeoff.getStatus() == TakeoffStatus.EXTRACTING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Extraction is already running");
+        }
+        if (takeoff.getStatus() == TakeoffStatus.APPROVED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The takeoff has already been approved and sent on");
+        }
+        takeoff.extracting();
+    }
+
+    @Transactional
+    public void updateItem(String documentId, String itemId, Map<String, Object> body, String by) {
+        assertEditable(find(documentId));
+        TakeoffItemEntity item = item(documentId, itemId);
+        Map<String, Object> patch = new LinkedHashMap<>(body == null ? Map.of() : body);
+        String note = patch.remove("note") instanceof String s && !s.isBlank() ? s : null;
+        List<String> problems = ItemPatch.validate(patch);
+        if (!problems.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.join("; ", problems));
+        }
+
+        List<ItemEdit> edits = new ArrayList<>(json.edits(item.getEditsJson()));
+        patch.forEach((field, value) -> {
+            Object before = current(item, field);
+            if (Objects.equals(before, value)) {
+                return;
+            }
+            // The model's value is kept in the edit, so the record always shows what was changed and why.
+            edits.add(new ItemEdit(clock.instant(), by, field, before, value, note));
+            apply(item, field, value);
+        });
+        item.setEditsJson(json.write(edits));
+        if (item.getStatus() == ItemStatus.APPROVED || item.getStatus() == ItemStatus.READY) {
+            item.setStatus(ItemStatus.NEEDS_REVIEW);
+        }
+    }
+
+    /**
+     * An item with a blocking flag (quote not found, quantity not in the quote) can only be
+     * approved once the estimator has corrected it or written down why the value is right anyway.
+     */
+    @Transactional
+    public void approveItem(String documentId, String itemId, String note, String by) {
+        assertEditable(find(documentId));
+        TakeoffItemEntity item = item(documentId, itemId);
+        List<ItemEdit> edits = new ArrayList<>(json.edits(item.getEditsJson()));
+        List<Flag> blocking = json.flags(item.getFlagsJson()).stream().filter(Flag::blocking).toList();
+        boolean hasNote = note != null && !note.isBlank();
+        if (!blocking.isEmpty() && edits.isEmpty() && !hasNote) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Item has unresolved issues ("
+                    + blocking.stream().map(flag -> flag.code().name()).collect(Collectors.joining(", "))
+                    + "). Correct it or add an override note.");
+        }
+        if (hasNote) {
+            edits.add(new ItemEdit(clock.instant(), by, "status", item.getStatus(), ItemStatus.APPROVED, note));
+            item.setEditsJson(json.write(edits));
+        }
+        item.setStatus(ItemStatus.APPROVED);
+    }
+
+    @Transactional
+    public void rejectItem(String documentId, String itemId, String note, String by) {
+        assertEditable(find(documentId));
+        TakeoffItemEntity item = item(documentId, itemId);
+        List<ItemEdit> edits = new ArrayList<>(json.edits(item.getEditsJson()));
+        edits.add(new ItemEdit(clock.instant(), by, "status", item.getStatus(), ItemStatus.REJECTED,
+                note == null || note.isBlank() ? null : note));
+        item.setEditsJson(json.write(edits));
+        item.setStatus(ItemStatus.REJECTED);
+    }
+
+    /**
+     * Approves the whole takeoff and announces it. The event goes to the outbox in this same
+     * transaction, so a takeoff is approved if and only if its posting has been requested.
+     */
+    @Transactional
+    public void approveTakeoff(String documentId, String by) {
+        Takeoff takeoff = find(documentId);
+        assertEditable(takeoff);
+        List<TakeoffItemEntity> all = items.findByDocumentIdOrderByPosition(documentId);
+        long open = all.stream().filter(i -> i.getStatus() != ItemStatus.APPROVED && i.getStatus() != ItemStatus.REJECTED).count();
+        if (open > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, open + " item(s) still need a decision");
+        }
+        List<TakeoffItemEntity> baseBid = all.stream()
+                .filter(i -> i.getStatus() == ItemStatus.APPROVED && !i.isAlternate()).toList();
+        if (baseBid.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No approved base-bid items to send");
+        }
+        List<TakeoffApprovedPayload.Line> lines = new ArrayList<>();
+        for (TakeoffItemEntity item : baseBid) {
+            String memo = Stream.of(item.getItemRef(), item.getMaterial().replace('_', ' '),
+                    item.getGauge() == null ? null : item.getGauge() + " ga", item.getFinish())
+                    .filter(Objects::nonNull).collect(Collectors.joining(" | "));
+            lines.add(new TakeoffApprovedPayload.Line(lines.size() + 1, item.getSpecSection(), item.getDescription(),
+                    item.getQuantity(), item.getUnit(), memo));
+        }
+        TakeoffApprovedPayload payload = new TakeoffApprovedPayload(documentId,
+                takeoff.getFilename().replaceFirst("(?i)\\.pdf$", ""), by, lines);
+        takeoff.approved();
+        outbox.save(new OutboxEvent(Events.TAKEOFF_APPROVED, json.write(payload), clock.instant()));
+    }
+
+    private Takeoff find(String documentId) {
+        return takeoffs.findById(documentId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "No takeoff for document " + documentId));
+    }
+
+    private TakeoffItemEntity item(String documentId, String itemId) {
+        return items.findById(itemId).filter(i -> i.getDocumentId().equals(documentId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Item " + itemId + " not found"));
+    }
+
+    private static void assertEditable(Takeoff takeoff) {
+        if (takeoff.getStatus() != TakeoffStatus.REVIEW) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The takeoff is " + takeoff.getStatus().name().toLowerCase()
+                    + "; items can only be changed during review");
+        }
+    }
+
+    private static Object current(TakeoffItemEntity item, String field) {
+        return switch (field) {
+            case "specSection" -> item.getSpecSection();
+            case "description" -> item.getDescription();
+            case "material" -> item.getMaterial();
+            case "gauge" -> item.getGauge();
+            case "finish" -> item.getFinish();
+            case "quantity" -> item.getQuantity();
+            case "unit" -> item.getUnit();
+            case "isAlternate" -> item.isAlternate();
+            default -> throw new IllegalArgumentException(field);
+        };
+    }
+
+    private static void apply(TakeoffItemEntity item, String field, Object value) {
+        switch (field) {
+            case "specSection" -> item.setSpecSection((String) value);
+            case "description" -> item.setDescription((String) value);
+            case "material" -> item.setMaterial((String) value);
+            case "gauge" -> item.setGauge((Integer) value);
+            case "finish" -> item.setFinish((String) value);
+            case "quantity" -> item.setQuantity((Double) value);
+            case "unit" -> item.setUnit((String) value);
+            case "isAlternate" -> item.setAlternate((Boolean) value);
+            default -> throw new IllegalArgumentException(field);
+        }
+    }
+
+    private TakeoffViews.Item view(TakeoffItemEntity item) {
+        return new TakeoffViews.Item(item.getId(), item.getItemRef(), item.getSpecSection(), item.getDescription(),
+                item.getMaterial(), item.getGauge(), item.getFinish(), item.getQuantity(), item.getUnit(), item.isAlternate(),
+                new TakeoffViews.Source(item.getSourcePage(), item.getSourceQuote()), item.getModelConfidence(),
+                json.flags(item.getFlagsJson()), item.getStatus(), json.edits(item.getEditsJson()));
+    }
+}

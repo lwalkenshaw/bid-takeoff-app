@@ -10,8 +10,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.bidtakeoff.ingestion.outbox.OutboxEvent;
-import com.bidtakeoff.ingestion.outbox.OutboxRepository;
+import com.bidtakeoff.messaging.OutboxEvent;
+import com.bidtakeoff.messaging.OutboxRepository;
 import com.bidtakeoff.ingestion.pdf.PageText;
 import com.bidtakeoff.ingestion.pdf.PdfReader;
 

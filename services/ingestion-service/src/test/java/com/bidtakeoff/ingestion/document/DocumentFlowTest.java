@@ -39,9 +39,9 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-import com.bidtakeoff.ingestion.outbox.OutboxEvent;
-import com.bidtakeoff.ingestion.outbox.OutboxPublisher;
-import com.bidtakeoff.ingestion.outbox.OutboxRepository;
+import com.bidtakeoff.messaging.OutboxEvent;
+import com.bidtakeoff.messaging.OutboxPublisher;
+import com.bidtakeoff.messaging.OutboxRepository;
 import com.bidtakeoff.ingestion.pdf.PageText;
 import com.bidtakeoff.ingestion.pdf.PdfReader;
 import com.bidtakeoff.ingestion.support.IntegrationTest;

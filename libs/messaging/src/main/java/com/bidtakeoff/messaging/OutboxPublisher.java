@@ -1,4 +1,4 @@
-package com.bidtakeoff.ingestion.outbox;
+package com.bidtakeoff.messaging;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class OutboxPublisher {
 
-    public static final String EXCHANGE = "bta.events";
+    public static final String EXCHANGE = Events.EXCHANGE;
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
 

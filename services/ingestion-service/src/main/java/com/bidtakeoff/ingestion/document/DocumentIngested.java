@@ -11,5 +11,5 @@ import com.bidtakeoff.ingestion.pdf.PageText;
  */
 public record DocumentIngested(String documentId, String filename, String sha256, List<PageText> pages) {
 
-    public static final String TYPE = "document.ingested";
+    public static final String TYPE = com.bidtakeoff.messaging.Events.DOCUMENT_INGESTED;
 }

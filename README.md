@@ -5,7 +5,8 @@ This is the Angular and Spring Cloud version of
 [bid-takeoff-assistant](https://github.com/lwalkenshaw/bid-takeoff-assistant), split into services
 behind a gateway, with login through Keycloak.
 
-**Status: being ported one service at a time.** The platform and document ingestion work today;
+**Status: being ported one service at a time.** The platform, document ingestion and extraction work
+today;
 see [Roadmap](#roadmap) for the rest.
 
 ## Run it
@@ -18,6 +19,14 @@ docker compose up --build
 
 Then open http://localhost:4200, log in as `estimator` / `estimator`, and upload the two PDFs in
 `samples/`. One has a text layer; the other is a noisy scan that goes through OCR.
+
+No API key is needed. Extraction replays Claude's recorded responses for the two sample documents.
+To extract any other document, put this in a `.env` file next to `docker-compose.yml`:
+
+```bash
+LLM_MODE=live            # or record, to save each new response as a fixture
+ANTHROPIC_API_KEY=sk-ant-...
+```
 
 | Address | What it is |
 |---|---|
@@ -62,6 +71,7 @@ flowchart LR
 | `services/search-service` | Hybrid search over passages (keyword plus pgvector) and answers grounded in them. |
 | `services/sync-service` | Posts approved takeoffs to accounting, idempotently, and receives its webhooks. |
 | `libs/common` | Shared security: how a Keycloak token becomes an authenticated estimator. |
+| `libs/messaging` | The outbox, the event names and payloads, and the record of events already handled. |
 | `web` | Angular app, built into an nginx image that also proxies `/api` to the gateway. |
 | `infra` | Keycloak realm import and the database init script. |
 
@@ -93,6 +103,23 @@ flowchart LR
 - **OCR runs twice.** A scanned page is read as rendered and again after a median filter and
   threshold remove scanner speckle. The more confident reading is kept and both scores are stored.
   On the sample scan, cleaning lifts Tesseract's confidence from 66% to 75%.
+- **The model proposes, code verifies.** Claude returns line items, each with the page and the exact
+  text it read the item from. Nothing it says is trusted. Code checks that the quote is on that
+  page, that the quantity is printed in the quote, and that the unit follows the quantity (so a
+  gauge of 24 is never read as 24 LF). An item that fails is kept but blocked: it cannot be
+  approved until a person corrects it or writes down why it is right. A malformed item is rejected
+  on its own, without losing the rest.
+- **Scans are accepted with a warning, never silently.** OCR often reads "8,200" as "8.200". The
+  check accepts that on a scanned page only, and flags it for a person to confirm.
+- **Model output is recorded and replayed.** A response is stored under the document's hash, the
+  prompt version and the model name, so changing any of the three asks for a new recording. Tests
+  and the default stack replay real responses: deterministic, free, and no key in CI. A second set
+  of hand-written responses containing typical mistakes (an invented item, a guessed quantity)
+  proves the checks catch them. Try it with `LLM_FIXTURES=classpath:fixtures/seeded`.
+- **Spring AI without its auto-configuration.** The chat client is built by hand, and only in live
+  or record mode, so the service starts with no key.
+- **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
+  Approving a takeoff writes `takeoff.approved` to the outbox in the same transaction, and locks it.
 
 ## Tests
 
@@ -103,8 +130,8 @@ cd web && npm test              # Angular
 ```
 
 CI runs all three on every push: it builds every image, starts the whole stack, logs in through
-Keycloak, calls each service through the gateway, and uploads both sample PDFs to check that one is
-read from its text layer and the other by OCR.
+Keycloak, calls each service through the gateway, uploads both sample PDFs to check that one is
+read from its text layer and the other by OCR, then waits for extraction to turn each into a takeoff.
 
 Service tests run against a real Postgres started by Testcontainers, so they need Docker. The PDF
 reader tests use the real `poppler-utils` and `tesseract-ocr` binaries and skip where those are not
@@ -114,7 +141,7 @@ installed.
 
 - [x] Gateway, registry, four service shells, Keycloak login, Angular shell, full compose stack
 - [x] Ingestion: upload, text layer, OCR for scans, `document.ingested` through a transactional outbox
-- [ ] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code
+- [x] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code, and a review API
 - [ ] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
 - [ ] Sync: idempotent posting with retries, signed webhooks
 - [ ] Review UI: source pane, item editor, approvals

@@ -4,6 +4,57 @@ server:
 spring:
   application:
     name: extraction-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bta}
+    username: ${DB_USER:bta}
+    password: ${DB_PASSWORD:bta-dev-password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: extraction
+  flyway:
+    default-schema: extraction
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: ${RABBIT_PORT:5672}
+    username: ${RABBIT_USER:bta}
+    password: ${RABBIT_PASSWORD:bta-dev-password}
+    listener:
+      simple:
+        # A message that cannot be handled is logged and dropped, not redelivered forever.
+        default-requeue-rejected: false
+  mvc:
+    problemdetails:
+      # Errors come back as RFC 9457 problem JSON, with the reason in "detail".
+      enabled: true
+
+app:
+  llm:
+    # replay = recorded responses bundled with the service (default, no API key needed)
+    # record = call Claude for documents that have no recording yet and save the response
+    # live   = call Claude every time
+    mode: ${LLM_MODE:replay}
+    model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
+    api-key: ${ANTHROPIC_API_KEY:}
+    max-tokens: 16000
+    # classpath:fixtures/seeded replays hand-written model mistakes, to show the checks catching them.
+    fixtures-location: ${LLM_FIXTURES:classpath:fixtures}
+    record-dir: ${LLM_RECORD_DIR:data/extraction/fixtures}
+  review:
+    # Mean OCR word confidence (0 to 100) below which items from that page are flagged.
+    ocr-low-confidence: 85
+    # Model self-reported confidence (0 to 1) below which an item is flagged.
+    model-low-confidence: 0.7
+  outbox:
+    poll-ms: 1000
+  security:
+    # The issuer is what the browser saw when it logged in; the keys are fetched internally.
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
+    jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}
 
 eureka:
   client:
@@ -12,12 +63,6 @@ eureka:
   instance:
     # Containers find each other by address, not by the random container hostname.
     prefer-ip-address: true
-
-app:
-  security:
-    # The issuer is what the browser saw when it logged in; the keys are fetched internally.
-    issuer: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/bid-takeoff}
-    jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/bid-takeoff/protocol/openid-connect/certs}
 
 management:
   endpoints:

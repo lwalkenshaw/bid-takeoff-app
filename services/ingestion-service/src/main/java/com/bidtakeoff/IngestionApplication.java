@@ -1,4 +1,4 @@
-package com.bidtakeoff.ingestion;
+package com.bidtakeoff;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -6,8 +6,13 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-/** Scans com.bidtakeoff so the shared security configuration in the common module is picked up. */
-@SpringBootApplication(scanBasePackages = "com.bidtakeoff")
+import com.bidtakeoff.ingestion.IngestionProperties;
+
+/**
+ * Lives in com.bidtakeoff, the root package, so that components, entities and repositories in the
+ * shared libraries are found as well as this service's own.
+ */
+@SpringBootApplication
 @EnableConfigurationProperties(IngestionProperties.class)
 @EnableAsync
 @EnableScheduling

@@ -1,4 +1,4 @@
-package com.bidtakeoff.ingestion.outbox;
+package com.bidtakeoff.messaging;
 
 import java.time.Instant;
 import java.util.UUID;

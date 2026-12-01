@@ -19,6 +19,7 @@
 
   <modules>
     <module>libs/common</module>
+    <module>libs/messaging</module>
     <module>services/discovery</module>
     <module>services/gateway</module>
     <module>services/ingestion-service</module>
@@ -54,6 +55,11 @@
       <dependency>
         <groupId>com.bidtakeoff</groupId>
         <artifactId>common</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.bidtakeoff</groupId>
+        <artifactId>messaging</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

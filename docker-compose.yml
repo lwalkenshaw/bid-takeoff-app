@@ -100,7 +100,15 @@ services:
     build:
       context: .
       args: { MODULE: extraction-service }
-    environment: *service-env
+    environment:
+      <<: [*service-env, *data-env]
+      # replay needs no key: it answers from the recorded responses bundled with the service.
+      # Put LLM_MODE=live and ANTHROPIC_API_KEY in a .env file to extract any document.
+      LLM_MODE: ${LLM_MODE:-replay}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      LLM_FIXTURES: ${LLM_FIXTURES:-classpath:fixtures}
+      LLM_RECORD_DIR: /data/fixtures
     depends_on:
       discovery:
         condition: service_started

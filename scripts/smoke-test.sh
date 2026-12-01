@@ -96,4 +96,32 @@ echo "ok: scan read by OCR, confidence $(field 'd["pages"][0]["ocrConfidence"]')
 
 expect "page image is rendered" 200 -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/ingestion/documents/$ROOF/pages/1/image"
 expect "a file that is not a PDF is refused" 400 -H "Authorization: Bearer $ESTIMATOR" -F "file=@$ROOT/README.md" "$GATEWAY/api/ingestion/documents"
+
+# ---- Extraction: each upload becomes a takeoff, via RabbitMQ, with no call between services ----
+takeoff() { # document id -> leaves the takeoff in /tmp/smoke-body once it is in REVIEW
+  local id="$1" status code deadline=$((SECONDS + TIMEOUT))
+  while :; do
+    code=$(curl -s -o /tmp/smoke-body -w '%{http_code}' -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/extraction/takeoffs/$id")
+    status=""; [ "$code" = "200" ] && status=$(field 'd["status"]')
+    [ "$status" = "REVIEW" ] && break
+    [ "$status" = "FAILED" ] && { echo "FAIL: extraction of $id failed: $(field 'd["error"]')"; exit 1; }
+    [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: takeoff $id was not ready after ${TIMEOUT}s (HTTP $code, status $status)"; cat /tmp/smoke-body; exit 1; }
+    sleep 2
+  done
+}
+
+takeoff "$ROOF"
+[ "$(field 'len(d["items"])')" = "5" ] || { echo "FAIL: the roof spec should yield 5 items"; cat /tmp/smoke-body; exit 1; }
+[ "$(field 'd["items"][0]["quantity"]')" = "12450.0" ] || { echo "FAIL: R-1 should be 12450 SF"; exit 1; }
+[ "$(field 'len([i for i in d["items"] if any(f["blocking"] for f in i["flags"])])')" = "0" ] || { echo "FAIL: no roof item should be blocked"; cat /tmp/smoke-body; exit 1; }
+echo "ok: roof spec extracted, 5 items, all grounded in the page text ($(field 'd["extraction"]["provider"]'), $(field 'd["extraction"]["promptVersion"]'))"
+
+takeoff "$SCAN"
+[ "$(field 'len(d["items"])')" = "2" ] || { echo "FAIL: the scan should yield 2 items"; cat /tmp/smoke-body; exit 1; }
+echo "ok: scan extracted, 2 items, flags on the first: $(field '",".join(f["code"] for f in d["items"][0]["flags"])')"
+
+ITEM=$(field 'd["items"][0]["id"]')
+expect "an edit outside the schema is refused" 400 -X PATCH -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" -d '{"quantity": -1}' "$GATEWAY/api/extraction/takeoffs/$SCAN/items/$ITEM"
+expect "a takeoff with undecided items cannot be approved" 400 -X POST -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/extraction/takeoffs/$SCAN/approve"
+
 echo "Smoke test passed."

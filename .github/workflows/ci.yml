@@ -71,6 +71,8 @@ jobs:
       - name: Build images
         run: |
           set -o pipefail
+          # The runner reaches Azure's Ubuntu mirror reliably; the default archive times out from it at times.
+          export APT_MIRROR=http://azure.archive.ubuntu.com/ubuntu/
           docker compose build 2>&1 | tee stack.log
       - name: Start the stack
         run: |

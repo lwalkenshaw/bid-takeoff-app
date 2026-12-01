@@ -5,8 +5,8 @@ This is the Angular and Spring Cloud version of
 [bid-takeoff-assistant](https://github.com/lwalkenshaw/bid-takeoff-assistant), split into services
 behind a gateway, with login through Keycloak.
 
-**Status: being ported one service at a time.** The platform, document ingestion and extraction work
-today;
+**Status: being ported one service at a time.** The platform, document ingestion, extraction and search
+work today;
 see [Roadmap](#roadmap) for the rest.
 
 ## Run it
@@ -20,8 +20,9 @@ docker compose up --build
 Then open http://localhost:4200, log in as `estimator` / `estimator`, and upload the two PDFs in
 `samples/`. One has a text layer; the other is a noisy scan that goes through OCR.
 
-No API key is needed. Extraction replays Claude's recorded responses for the two sample documents.
-To extract any other document, put this in a `.env` file next to `docker-compose.yml`:
+No API key is needed. Extraction and question answering replay recorded responses for the two sample
+documents, and embeddings are computed inside the search service. To extract any other document or
+ask any other question, put this in a `.env` file next to `docker-compose.yml`:
 
 ```bash
 LLM_MODE=live            # or record, to save each new response as a fixture
@@ -116,6 +117,21 @@ flowchart LR
   and the default stack replay real responses: deterministic, free, and no key in CI. A second set
   of hand-written responses containing typical mistakes (an invented item, a guessed quantity)
   proves the checks catch them. Try it with `LLM_FIXTURES=classpath:fixtures/seeded`.
+- **Hybrid retrieval, merged by rank.** Keyword search (BM25, in code) finds exact terms, item codes
+  and OCR-damaged words: "foamed" still finds the scan's "toamed". Vector search (pgvector, HNSW,
+  cosine) finds paraphrases: "guarantee" finds the warranty paragraph, which shares no word with it.
+  A BM25 score and a cosine similarity are not comparable, so the two lists are merged by position
+  with reciprocal rank fusion. Every hit reports where it stood in each list.
+- **Passages follow the document's structure.** Text is split at spec headings and schedule rows,
+  not every N characters, so a rule or a row is retrieved whole and can be highlighted on its page.
+- **Embeddings run in-process.** Spring AI's ONNX model (all-MiniLM-L6-v2, 384 dimensions) runs
+  inside the search service: no key, no extra container, and CI exercises real vectors. The model is
+  downloaded once, on first use. If it cannot load, documents are still indexed and search falls
+  back to keywords and says why. `EMBEDDINGS_MODE=off` does the same on purpose.
+- **Answers are checked, not trusted.** The model answers from the retrieved passages and must
+  quote them. Code then checks that every quote is in a retrieved passage and every number in the
+  answer is in a quote. Otherwise the answer comes back as unverified, with the reason. An
+  unanswerable question returns "not in the documents" instead of a guess.
 - **Spring AI without its auto-configuration.** The chat client is built by hand, and only in live
   or record mode, so the service starts with no key.
 - **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
@@ -131,9 +147,10 @@ cd web && npm test              # Angular
 
 CI runs all three on every push: it builds every image, starts the whole stack, logs in through
 Keycloak, calls each service through the gateway, uploads both sample PDFs to check that one is
-read from its text layer and the other by OCR, then waits for extraction to turn each into a takeoff.
+read from its text layer and the other by OCR, waits for extraction to turn each into a takeoff, then
+searches both by keyword and by meaning and asks a question whose answer is verified against the page.
 
-Service tests run against a real Postgres started by Testcontainers, so they need Docker. The PDF
+Service tests run against a real Postgres (with pgvector, for search) started by Testcontainers, so they need Docker. The PDF
 reader tests use the real `poppler-utils` and `tesseract-ocr` binaries and skip where those are not
 installed.
 
@@ -142,7 +159,7 @@ installed.
 - [x] Gateway, registry, four service shells, Keycloak login, Angular shell, full compose stack
 - [x] Ingestion: upload, text layer, OCR for scans, `document.ingested` through a transactional outbox
 - [x] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code, and a review API
-- [ ] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
+- [x] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
 - [ ] Sync: idempotent posting with retries, signed webhooks
 - [ ] Review UI: source pane, item editor, approvals
 - [ ] Evals and recorded model fixtures, so CI needs no API key

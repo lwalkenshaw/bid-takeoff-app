@@ -83,6 +83,7 @@ services:
       args:
         MODULE: ingestion-service
         APT_PACKAGES: poppler-utils tesseract-ocr tesseract-ocr-eng
+        APT_MIRROR: ${APT_MIRROR:-}
     environment:
       <<: [*service-env, *data-env]
       DATA_DIR: /data
@@ -121,7 +122,18 @@ services:
     build:
       context: .
       args: { MODULE: search-service }
-    environment: *service-env
+    environment:
+      <<: [*service-env, *data-env]
+      # local = embeddings computed inside the service; the model is downloaded once into the volume.
+      EMBEDDINGS_MODE: ${EMBEDDINGS_MODE:-local}
+      EMBEDDINGS_CACHE_DIR: /data/embedding-model
+      LLM_MODE: ${LLM_MODE:-replay}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      LLM_FIXTURES: ${LLM_FIXTURES:-classpath:fixtures}
+      LLM_RECORD_DIR: /data/fixtures
+    volumes:
+      - search-data:/data
     depends_on:
       discovery:
         condition: service_started
@@ -151,3 +163,4 @@ services:
 volumes:
   postgres-data:
   ingestion-data:
+  search-data:

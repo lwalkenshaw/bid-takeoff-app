@@ -3,9 +3,9 @@ package com.bidtakeoff.extraction.validate;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.bidtakeoff.extraction.grounding.Grounding;
-import com.bidtakeoff.extraction.grounding.Grounding.QuantityMatch;
-import com.bidtakeoff.extraction.grounding.Grounding.UnitMatch;
+import com.bidtakeoff.common.text.Grounding;
+import com.bidtakeoff.common.text.Grounding.QuantityMatch;
+import com.bidtakeoff.common.text.Grounding.UnitMatch;
 import com.bidtakeoff.extraction.model.ExtractedItem;
 import com.bidtakeoff.extraction.model.Flag;
 import com.bidtakeoff.extraction.model.FlagCode;

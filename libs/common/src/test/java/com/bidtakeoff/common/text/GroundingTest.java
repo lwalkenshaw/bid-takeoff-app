@@ -1,11 +1,11 @@
-package com.bidtakeoff.extraction.grounding;
+package com.bidtakeoff.common.text;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-import com.bidtakeoff.extraction.grounding.Grounding.QuantityMatch;
-import com.bidtakeoff.extraction.grounding.Grounding.UnitMatch;
+import com.bidtakeoff.common.text.Grounding.QuantityMatch;
+import com.bidtakeoff.common.text.Grounding.UnitMatch;
 
 class GroundingTest {
 

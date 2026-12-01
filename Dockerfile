@@ -14,7 +14,12 @@ FROM eclipse-temurin:21-jre AS runtime
 ARG MODULE
 # Extra OS packages for the one service that needs them (PDF and OCR tools for ingestion).
 ARG APT_PACKAGES=""
+# Optional package mirror, for networks where the default Ubuntu archive is slow or unreachable.
+ARG APT_MIRROR=""
 RUN if [ -n "$APT_PACKAGES" ]; then \
+      if [ -n "$APT_MIRROR" ]; then \
+        sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#$APT_MIRROR#g" /etc/apt/sources.list.d/ubuntu.sources; \
+      fi && \
       apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends $APT_PACKAGES && rm -rf /var/lib/apt/lists/*; \
     fi
 RUN useradd --system --create-home app && mkdir /data && chown app /data

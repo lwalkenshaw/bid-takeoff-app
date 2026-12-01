@@ -1,4 +1,4 @@
-package com.bidtakeoff.extraction.grounding;
+package com.bidtakeoff.common.text;
 
 import java.util.ArrayList;
 import java.util.HashSet;

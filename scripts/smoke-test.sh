@@ -124,4 +124,34 @@ ITEM=$(field 'd["items"][0]["id"]')
 expect "an edit outside the schema is refused" 400 -X PATCH -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" -d '{"quantity": -1}' "$GATEWAY/api/extraction/takeoffs/$SCAN/items/$ITEM"
 expect "a takeoff with undecided items cannot be approved" 400 -X POST -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/extraction/takeoffs/$SCAN/approve"
 
+# ---- Search: both documents indexed with real vectors, then hybrid retrieval and a checked answer ----
+deadline=$((SECONDS + TIMEOUT))
+while :; do
+  curl -s -o /tmp/smoke-body -H "Authorization: Bearer $ESTIMATOR" "$GATEWAY/api/search/documents"
+  ready=$(field 'len([x for x in d if x["passages"] > 0 and (x["embedded"] == x["passages"] or x["embeddingError"])])' 2>/dev/null || echo 0)
+  [ "$ready" = "2" ] && break
+  [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL: search had not indexed both documents after ${TIMEOUT}s"; cat /tmp/smoke-body; exit 1; }
+  sleep 3
+done
+[ "$(field 'len([x for x in d if x["embeddingError"]])')" = "0" ] || { echo "FAIL: embedding failed: $(field '[x["embeddingError"] for x in d]')"; exit 1; }
+echo "ok: search indexed both documents, $(field 'sum(x["embedded"] for x in d)') passages with vectors"
+
+expect "keyword question is searched" 200 -G -H "Authorization: Bearer $ESTIMATOR" --data-urlencode "q=How long is the finish warranty?" "$GATEWAY/api/search/passages"
+[ "$(field 'd["mode"]')" = "HYBRID" ] || { echo "FAIL: search should be hybrid: $(field 'd["fallbackReason"]')"; exit 1; }
+field 'd["hits"][0]["heading"]' | grep -q "^1.4 WARRANTY" || { echo "FAIL: the warranty paragraph should rank first"; cat /tmp/smoke-body; exit 1; }
+echo "ok: hybrid search ranks the warranty paragraph first (keyword rank $(field 'd["hits"][0]["retrieval"]["keywordRank"]'), vector rank $(field 'd["hits"][0]["retrieval"]["vectorRank"]'))"
+
+# "guarantee" is not in the documents. Only the embedding model can connect it to "warranty".
+expect "paraphrase is searched" 200 -G -H "Authorization: Bearer $ESTIMATOR" --data-urlencode "q=How long is the guarantee?" "$GATEWAY/api/search/passages"
+field '[h["heading"] for h in d["hits"] if h["retrieval"]["keywordRank"] is None and h["retrieval"]["vectorRank"] is not None]' | grep -q "1.4 WARRANTY" \
+  || { echo "FAIL: the paraphrase should find the warranty paragraph by meaning alone"; cat /tmp/smoke-body; exit 1; }
+echo "ok: \"guarantee\" finds the warranty paragraph by meaning (similarity $(field '[h["retrieval"]["similarity"] for h in d["hits"] if h["heading"].startswith("1.4 WARRANTY")][0]'))"
+
+expect "a recorded question is answered" 200 -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" \
+  -d "{\"question\": \"How long is the finish warranty?\", \"documentId\": \"$ROOF\"}" "$GATEWAY/api/search/ask"
+[ "$(field 'd["status"]')" = "ANSWERED" ] || { echo "FAIL: the answer should be verified"; cat /tmp/smoke-body; exit 1; }
+echo "ok: answer verified against the page: $(field 'd["answer"]') [\"$(field 'd["citations"][0]["quote"]')\", page $(field 'd["citations"][0]["page"]')]"
+expect "a question with no recording says so" 503 -H "Authorization: Bearer $ESTIMATOR" -H "Content-Type: application/json" \
+  -d '{"question": "What colour are the roof panels?"}' "$GATEWAY/api/search/ask"
+
 echo "Smoke test passed."

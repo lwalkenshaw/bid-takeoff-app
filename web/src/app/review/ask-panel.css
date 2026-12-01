@@ -1,0 +1,16 @@
+.ask { display: flex; gap: 8px; flex-wrap: wrap; }
+.ask input { flex: 1; min-width: 200px; font: inherit; padding: 5px 8px; border: 1px solid var(--rule); border-radius: 3px; }
+.ask input:focus-visible { outline: 2px solid var(--blue); }
+.samples { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0 0; }
+.answer { border: 1px solid var(--rule); border-left: 3px solid var(--ink-soft); border-radius: 3px; background: #fff; padding: 10px 12px; margin-top: 12px; }
+.answer p { margin: 0 0 8px; }
+.answer-answered { border-left-color: var(--ok); }
+.answer-unverified { border-left-color: var(--block); }
+.text { font-size: 16px; }
+.citation, .hit { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-top: 1px solid var(--rule); padding: 6px 0; cursor: pointer; }
+.citation:hover, .hit:hover { background: var(--blue-wash); }
+.citation:focus-visible, .hit:focus-visible { outline: 2px solid var(--blue); }
+.quote { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.hits { list-style: none; margin: 0; padding: 0; }
+.hit { flex-direction: column; gap: 2px; }
+.hit-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }

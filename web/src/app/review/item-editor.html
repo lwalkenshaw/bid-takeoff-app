@@ -1,0 +1,87 @@
+@let it = item();
+<div class="editor">
+  <div class="title">
+    <strong>{{ it.itemRef ?? 'No reference' }}</strong>
+    <span class="muted">from page {{ it.source.page }} · model confidence {{ it.modelConfidence }}</span>
+  </div>
+
+  <blockquote class="quote">{{ it.source.quote }}</blockquote>
+
+  @for (flag of it.flags; track flag.code) {
+    <p class="flag" [class.blocking]="flag.blocking">
+      <span class="pill" [class]="flag.blocking ? 'pill-block' : 'pill-warn'">{{ flag.blocking ? 'Blocks approval' : 'Check' }}</span>
+      {{ flag.message }}
+    </p>
+  }
+
+  <fieldset [disabled]="!editable() || busy()">
+    <div class="grid">
+      <label class="wide">Description
+        <input type="text" [ngModel]="form().description" (ngModelChange)="set('description', $event)" maxlength="200" />
+      </label>
+      <label>Quantity
+        <input type="number" min="0" step="any" [ngModel]="form().quantity" (ngModelChange)="set('quantity', $event)" />
+      </label>
+      <label>Unit
+        <select [ngModel]="form().unit" (ngModelChange)="set('unit', $event)">
+          @for (unit of units; track unit) {
+            <option [value]="unit">{{ unit }}</option>
+          }
+        </select>
+      </label>
+      <label>Spec section
+        <input type="text" [ngModel]="form().specSection" (ngModelChange)="set('specSection', $event)" placeholder="07 41 13" />
+      </label>
+      <label>Material
+        <select [ngModel]="form().material" (ngModelChange)="set('material', $event)">
+          @for (material of materials; track material) {
+            <option [value]="material">{{ material.replaceAll('_', ' ') }}</option>
+          }
+        </select>
+      </label>
+      <label>Gauge
+        <input type="number" min="10" max="30" step="1" [ngModel]="form().gauge" (ngModelChange)="set('gauge', $event === '' ? null : $event)" />
+      </label>
+      <label>Finish
+        <input type="text" [ngModel]="form().finish" (ngModelChange)="set('finish', $event)" maxlength="80" />
+      </label>
+      <label class="check">
+        <input type="checkbox" [ngModel]="form().isAlternate" (ngModelChange)="set('isAlternate', $event)" />
+        Alternate (priced separately, left out of what is sent to accounting)
+      </label>
+      <label class="wide">Note
+        <input type="text" [ngModel]="note()" (ngModelChange)="note.set($event)"
+               [placeholder]="blocking().length ? 'Why the value is right, for example: confirmed against drawing A-301' : 'Optional: why you changed or rejected it'" />
+      </label>
+    </div>
+
+    @if (editable()) {
+      <div class="actions">
+        <button type="button" class="btn" [disabled]="!dirty()" (click)="onSave()">Save changes</button>
+        <button type="button" class="btn btn-ok" [disabled]="dirty() || needsOverride() || it.status === 'APPROVED'"
+                (click)="approve.emit(note().trim() || undefined)">Approve</button>
+        <button type="button" class="btn btn-block" [disabled]="it.status === 'REJECTED'" (click)="reject.emit(note().trim() || undefined)">Reject</button>
+        @if (dirty()) {
+          <span class="muted small">Save before approving.</span>
+        } @else if (needsOverride()) {
+          <span class="muted small">Correct the item or write a note to approve it.</span>
+        }
+      </div>
+    }
+  </fieldset>
+
+  @if (it.edits.length) {
+    <h3>Changes by people</h3>
+    <ul class="edits">
+      @for (edit of it.edits; track $index) {
+        <li>
+          <span class="muted">{{ edit.at | date: 'd MMM, HH:mm' }} · {{ edit.by }}</span>
+          {{ edit.field }}: <span class="was">{{ show(edit.from) }}</span> → <strong>{{ show(edit.to) }}</strong>
+          @if (edit.note) {
+            <span class="muted">“{{ edit.note }}”</span>
+          }
+        </li>
+      }
+    </ul>
+  }
+</div>

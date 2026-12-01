@@ -1,0 +1,71 @@
+<form class="ask" (submit)="$event.preventDefault(); run('ask')">
+  <input type="text" name="q" aria-label="Question or search words" placeholder="Ask about this document, or search it"
+         [ngModel]="query()" (ngModelChange)="query.set($event)" maxlength="500" />
+  <button type="submit" class="btn btn-primary" [disabled]="busy() || !query().trim()">{{ busy() ? 'Working…' : 'Ask' }}</button>
+  <button type="button" class="btn" [disabled]="busy() || !query().trim()" (click)="run('search')">Search only</button>
+</form>
+
+@if (samples().length) {
+  <p class="samples small">
+    <span class="muted">Recorded questions:</span>
+    @for (sample of samples(); track sample) {
+      <button type="button" class="tab" (click)="run('ask', sample)">{{ sample }}</button>
+    }
+  </p>
+}
+
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+@if (answer(); as a) {
+  <div class="answer" [class]="'answer-' + a.status.toLowerCase()">
+    <p><span class="pill" [class]="statusPill[a.status]">{{ statusLabel[a.status] }}</span></p>
+    @if (a.answer) {
+      <p class="text">{{ a.answer }}</p>
+    } @else {
+      <p class="muted">The passages found do not answer this, so no answer is given.</p>
+    }
+    @for (problem of a.problems; track problem) {
+      <p class="error small">{{ problem }}</p>
+    }
+    @for (citation of a.citations; track $index) {
+      <button type="button" class="citation" (click)="showCitation(citation)">
+        <span class="pill" [class]="citation.verified ? 'pill-ok' : 'pill-block'">{{ citation.verified ? 'found' : 'not found' }}</span>
+        <span class="quote">“{{ citation.quote }}”</span>
+        <span class="muted small">page {{ citation.page }}{{ citation.section ? ' · ' + citation.section : '' }}</span>
+      </button>
+    }
+    <p class="muted small">{{ a.provider }} · {{ a.model }} · {{ a.promptVersion }}</p>
+  </div>
+}
+
+@if (answer() || result()) {
+  <h3>
+    Passages retrieved
+    @if (mode() === 'HYBRID') {
+      <span class="muted">by keyword and by meaning, merged by rank</span>
+    } @else {
+      <span class="muted">by keyword only</span>
+    }
+  </h3>
+  @if (result()?.fallbackReason; as reason) {
+    <p class="notice small">{{ reason }}</p>
+  }
+  @if (hits().length === 0) {
+    <p class="muted">Nothing in this document matches.</p>
+  }
+  <ul class="hits">
+    @for (hit of hits(); track hit.passageId) {
+      <li>
+        <button type="button" class="hit" (click)="showHit(hit)">
+          <span class="hit-head">
+            <strong>{{ hit.heading }}</strong>
+            <span class="muted small">page {{ hit.page }}{{ hit.section ? ' · ' + hit.section : '' }}</span>
+          </span>
+          <span class="muted small">{{ how(hit) }}{{ hit.matched.length ? ' · matched: ' + hit.matched.join(', ') : '' }}</span>
+        </button>
+      </li>
+    }
+  </ul>
+}

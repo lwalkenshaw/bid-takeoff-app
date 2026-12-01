@@ -1,15 +1,59 @@
+/* A drafting-table palette: warm paper, dark ink, and the three colours of a marked-up drawing. */
 :root {
   --paper: #f6f4ee;
   --sheet: #fffdf8;
   --ink: #1d2733;
   --ink-soft: #55606d;
   --rule: #d9d4c7;
+  --blue: #2a5d8f;
+  --blue-wash: #e3ecf5;
   --ok: #2f6b3f;
+  --ok-wash: #e4f0e6;
   --warn: #8a5a00;
+  --warn-wash: #fbf0d6;
   --block: #a12b22;
+  --block-wash: #f8e1de;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 var(--sans); }
+a { color: var(--blue); }
+code { font-family: var(--mono); font-size: 12px; }
+
+.panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding: 16px; margin-top: 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); margin: 0; }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin: 16px 0 6px; }
+.muted { color: var(--ink-soft); }
+.small { font-size: 12px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+
+.btn { font: inherit; background: #fff; color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 4px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
+.btn:hover:not(:disabled) { border-color: var(--ink-soft); }
+.btn:disabled, .btn.disabled { opacity: 0.5; cursor: default; }
+.btn:focus-visible, .tab:focus-visible, tr.clickable:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.btn-primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+.btn-ok { border-color: var(--ok); color: var(--ok); }
+.btn-block { border-color: var(--block); color: var(--block); }
+
+.error { background: var(--block-wash); color: var(--block); border: 1px solid #e5b3ad; padding: 8px 10px; border-radius: 3px; margin: 8px 0; }
+.notice { background: var(--warn-wash); color: var(--warn); border: 1px solid #ecd9a3; padding: 8px 10px; border-radius: 3px; margin: 8px 0; }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; color: var(--ink-soft); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover, tr.selected { background: var(--blue-wash); }
+
+.pill { font-size: 12px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--rule); background: #fff; white-space: nowrap; }
+.pill-ok { border-color: var(--ok); color: var(--ok); background: var(--ok-wash); }
+.pill-warn { border-color: var(--warn); color: var(--warn); background: var(--warn-wash); }
+.pill-block { border-color: var(--block); color: var(--block); background: var(--block-wash); }
+.pill-quiet { color: var(--ink-soft); }
+
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tab { font: inherit; font-size: 12px; background: #fff; border: 1px solid var(--rule); border-radius: 3px; padding: 2px 8px; cursor: pointer; }
+.tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }

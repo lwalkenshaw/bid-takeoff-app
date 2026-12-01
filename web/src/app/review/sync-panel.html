@@ -1,0 +1,36 @@
+<div class="sync">
+  <div class="title">
+    <h3>Accounting</h3>
+    @if (job(); as j) {
+      <span class="pill" [class]="pill[j.status]">{{ label[j.status] }}</span>
+      @if (j.estimateId) {
+        <span class="mono">{{ j.estimateId }}</span>
+      }
+      <span class="muted small">{{ j.lineCount }} line(s) · {{ j.attempts }} attempt(s)</span>
+      @if (j.status === 'FAILED') {
+        <button type="button" class="btn" (click)="retry()">Try again</button>
+      }
+    } @else if (!error()) {
+      <span class="muted">Queued for posting…</span>
+    }
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (job(); as j) {
+    @if (j.lastError && j.status !== 'POSTED') {
+      <p class="small" [class]="j.status === 'FAILED' ? 'error' : 'notice'">{{ j.lastError }}</p>
+    }
+    <ol class="history">
+      @for (entry of j.history; track $index) {
+        <li><span class="muted mono">{{ entry.at | date: 'HH:mm:ss' }}</span> {{ entry.event }}</li>
+      }
+    </ol>
+    <p class="muted small">
+      Every attempt carries the key <code>{{ j.idempotencyKey }}</code>, so a retry after a lost response cannot create a
+      second estimate.
+    </p>
+  }
+</div>

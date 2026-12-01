@@ -1,0 +1,9 @@
+:host { display: block; }
+.head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.how { margin: 8px 0; }
+.where { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+.where.missing { color: var(--block); }
+.swatch { width: 12px; height: 12px; background: #ffe58a; border: 1px solid #d9b800; display: inline-block; }
+.page-text { font-family: var(--mono); font-size: 11px; line-height: 1.6; white-space: pre; overflow: auto; max-height: calc(100vh - 230px); min-height: 240px; background: #fff; border: 1px solid var(--rule); border-radius: 3px; padding: 12px; margin: 0; }
+mark { background: #ffe58a; color: inherit; outline: 1px solid #d9b800; scroll-margin: 40px; }
+.page-image { width: 100%; border: 1px solid var(--rule); border-radius: 3px; background: #fff; display: block; }

@@ -1,0 +1,5 @@
+.sync { border: 1px solid var(--rule); border-radius: 3px; background: #fff; padding: 10px 12px; margin-top: 12px; }
+.title { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.title h3 { margin: 0; }
+.history { margin: 8px 0; padding: 0; list-style: none; font-size: 13px; }
+.history li { padding: 3px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }

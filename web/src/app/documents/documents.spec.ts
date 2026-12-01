@@ -1,29 +1,22 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { DocumentDetail, DocumentService, DocumentSummary, problemDetail } from './document.service';
+import { DocumentService, DocumentSummary, problemDetail } from './document.service';
 import { Documents } from './documents';
 
 const roof: DocumentSummary = {
   id: 'doc_1', filename: 'roof.pdf', uploadedAt: '2026-11-30T20:00:00Z', uploadedBy: 'estimator',
   status: 'READY', error: null, pageCount: 2,
 };
-const scanDetail: DocumentDetail = {
-  id: 'doc_1', filename: 'roof.pdf', sha256: 'abc', uploadedAt: roof.uploadedAt, uploadedBy: 'estimator',
-  status: 'READY', error: null,
-  pages: [
-    { page: 1, text: 'SECTION 07 41 13', method: 'TEXT', ocrConfidence: null, rawOcrConfidence: null },
-    { page: 2, text: 'Ww-1 8.200 SF', method: 'OCR', ocrConfidence: 75, rawOcrConfidence: 66.1 },
-  ],
-};
 
 describe('Documents', () => {
-  let api: { list: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; upload: ReturnType<typeof vi.fn> };
+  let api: { list: ReturnType<typeof vi.fn>; upload: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
-    api = { list: vi.fn(() => of([roof])), get: vi.fn(() => of(scanDetail)), upload: vi.fn(() => of(roof)) };
+    api = { list: vi.fn(() => of([roof])), upload: vi.fn(() => of(roof)) };
     await TestBed.configureTestingModule({
       imports: [Documents],
-      providers: [{ provide: DocumentService, useValue: api }],
+      providers: [provideRouter([]), { provide: DocumentService, useValue: api }],
     }).compileComponents();
   });
 
@@ -33,28 +26,25 @@ describe('Documents', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
-  it('lists uploaded documents with their status', async () => {
+  it('lists uploaded documents with their status and a way into the review', async () => {
     const { el } = await render();
     const row = el.querySelector('tbody tr')!;
     expect(row.textContent).toContain('roof.pdf');
-    expect(row.querySelector('.pill-ready')).toBeTruthy();
+    expect(row.querySelector('.pill-ok')).toBeTruthy();
+    expect(row.querySelector('a.btn')?.getAttribute('href')).toBe('/documents/doc_1');
+  });
+
+  it('offers no review for a document that is still being read or failed', async () => {
+    api.list.mockReturnValue(of([{ ...roof, status: 'FAILED', error: 'pdfinfo failed' }]));
+    const { el } = await render();
+    expect(el.querySelector('tbody a')).toBeNull();
+    expect(el.querySelector('.pill-block')).toBeTruthy();
+    expect(el.textContent).toContain('pdfinfo failed');
   });
 
   it('says what to do when nothing has been uploaded', async () => {
     api.list.mockReturnValue(of([]));
     expect((await render()).el.textContent).toContain('Nothing uploaded yet');
-  });
-
-  it('opens a document and shows how each page was read', async () => {
-    const { fixture, el } = await render();
-    (el.querySelector('tbody tr') as HTMLElement).click();
-    await fixture.whenStable();
-    expect(el.querySelector('.page-text')?.textContent).toBe('SECTION 07 41 13');
-
-    (el.querySelectorAll('.tab')[1] as HTMLElement).click();
-    await fixture.whenStable();
-    expect(el.querySelector('.page-text')?.textContent).toBe('Ww-1 8.200 SF');
-    expect(el.textContent).toContain('75% after cleaning the image, 66.1% before');
   });
 
   it('uploads the chosen file and reloads the list', async () => {

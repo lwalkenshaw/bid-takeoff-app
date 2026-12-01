@@ -5,9 +5,20 @@ This is the Angular and Spring Cloud version of
 [bid-takeoff-assistant](https://github.com/lwalkenshaw/bid-takeoff-assistant), split into services
 behind a gateway, with login through Keycloak.
 
-**Status: being ported one service at a time.** Every service works today; the review screens in the
-Angular app are next;
-see [Roadmap](#roadmap) for the rest.
+Upload a bid PDF, review what the model extracted with every number marked at its source, ask the
+document questions, approve, and watch the takeoff reach accounting. It runs with one command and
+no API key.
+
+![The review screen: the page on the left, the takeoff on the right, an invented item blocked](docs/review.png)
+
+The model invented the last row here (a seeded mistake). Code could not find its quote on the page,
+so it is blocked: it cannot be approved until a person corrects it or writes down why it is right.
+
+| Ask the document | Posting to accounting |
+|---|---|
+| ![An answer with its quote marked on the page, and the passages retrieved](docs/ask.png) | ![An approved takeoff with its sync history: a 503, a retry, a webhook](docs/accounting.png) |
+
+The screenshots are the built app in headless Chrome with canned API responses.
 
 ## Run it
 
@@ -18,7 +29,9 @@ docker compose up --build
 ```
 
 Then open http://localhost:4200, log in as `estimator` / `estimator`, and upload the two PDFs in
-`samples/`. One has a text layer; the other is a noisy scan that goes through OCR.
+`samples/`. One has a text layer; the other is a noisy scan that goes through OCR. Open a document
+to review its takeoff. The first start downloads the embedding model (about 90 MB), so search by
+meaning takes a minute to become available.
 
 No API key is needed. Extraction and question answering replay recorded responses for the two sample
 documents, and embeddings are computed inside the search service. To extract any other document or
@@ -77,7 +90,7 @@ flowchart LR
 | `services/accounting-mock` | Stand-in for the accounting system, unreliable on purpose: random 503s, lost responses, rate limits, duplicate webhooks. Not any real vendor's API. |
 | `libs/common` | Shared security: how a Keycloak token becomes an authenticated estimator. |
 | `libs/messaging` | The outbox, the event names and payloads, and the record of events already handled. |
-| `web` | Angular app, built into an nginx image that also proxies `/api` to the gateway. |
+| `web` | Angular app (signals, zoneless, lazy-loaded review screen), built into an nginx image that also proxies `/api` to the gateway. |
 | `infra` | Keycloak realm import and the database init script. |
 
 ## Design decisions worth talking about
@@ -151,6 +164,14 @@ flowchart LR
   refused, so a captured request cannot be replayed. Each event id is applied once; a repeat
   delivery is acknowledged and ignored. The webhook may arrive before the response it confirms,
   and the job handles either order.
+- **Nothing is approved on trust.** In the review screen, selecting an item, a search hit or a
+  citation turns the source pane to its page and marks the exact text. The mark tolerates the
+  difference between a quote's single spaces and a schedule row's column spacing, and says so when
+  the quote is not on the page at all.
+- **The UI repeats no server rule it cannot see.** Approval of a blocked item is disabled until
+  there is a correction or a note, as a convenience, but the server decides, and its reason is
+  shown when it refuses. Every change answers with the whole takeoff, which replaces what is on
+  screen.
 - **Spring AI without its auto-configuration.** The chat client is built by hand, and only in live
   or record mode, so the service starts with no key.
 - **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
@@ -182,5 +203,5 @@ installed.
 - [x] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code, and a review API
 - [x] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
 - [x] Sync: idempotent posting with retries, signed webhooks
-- [ ] Review UI: source pane, item editor, approvals
+- [x] Review UI: source pane, item editor, approvals, ask the document, sync status
 - [ ] Evals and recorded model fixtures, so CI needs no API key

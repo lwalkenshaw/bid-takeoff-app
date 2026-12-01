@@ -63,6 +63,7 @@ for s in "${SERVICES[@]}"; do
 done
 
 expect "web app proxies /api to the gateway" 401 "$WEB/api/ingestion/ping"
+expect "web app serves the review screen route" 200 "$WEB/documents/doc_any"
 
 # ---- Ingestion: upload both samples through the gateway and wait until their pages are read ----
 field() { python3 -c 'import json,sys; d=json.load(open("/tmp/smoke-body")); print(eval(sys.argv[1]))' "$1"; }

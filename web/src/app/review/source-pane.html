@@ -1,0 +1,45 @@
+<div class="head">
+  <div class="tabs" role="tablist" aria-label="Pages">
+    @for (p of document().pages; track p.page) {
+      <button type="button" class="tab" role="tab" [class.active]="p.page === page()" [attr.aria-selected]="p.page === page()" (click)="page.set(p.page)">
+        Page {{ p.page }}{{ p.method === 'OCR' ? ' · scan' : '' }}
+      </button>
+    }
+  </div>
+  <div class="tabs">
+    <button type="button" class="tab" [class.active]="view() === 'text'" (click)="view.set('text')">Text as read</button>
+    <button type="button" class="tab" [class.active]="view() === 'image'" (click)="view.set('image')">Page image</button>
+  </div>
+</div>
+
+@if (current(); as p) {
+  <p class="muted small how">
+    @if (p.method === 'OCR') {
+      Read by OCR. Confidence {{ p.ocrConfidence }}% after cleaning the image, {{ p.rawOcrConfidence }}% before. Expect misread letters.
+    } @else {
+      Read from the PDF's own text layer.
+    }
+  </p>
+
+  @if (highlight(); as h) {
+    @if (h.page === page()) {
+      <p class="small where" [class.missing]="!marked().found">
+        @if (marked().found) {
+          <span class="swatch"></span> {{ h.label }}{{ marked().exact ? '' : ' (closest match: the quote is not on the page word for word)' }}
+        } @else {
+          {{ h.label }}: this text is not on the page.
+        }
+      </p>
+    }
+  }
+
+  @if (view() === 'text') {
+    <pre class="page-text">@for (part of marked().parts; track $index) {@if (part.marked) {<mark #mark>{{ part.text }}</mark>} @else {{{ part.text }}}}</pre>
+  } @else if (imageUrl(); as url) {
+    <img class="page-image" [src]="url" [alt]="'Page ' + p.page + ' of ' + document().filename" />
+  } @else {
+    <p class="muted">{{ imageError() ? 'The page image could not be loaded.' : 'Loading the page image…' }}</p>
+  }
+} @else {
+  <p class="muted">This document has no pages.</p>
+}

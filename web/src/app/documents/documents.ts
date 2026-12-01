@@ -1,11 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
-import { DocumentDetail, DocumentService, DocumentSummary, problemDetail } from './document.service';
+import { RouterLink } from '@angular/router';
+import { DocumentService, DocumentSummary, problemDetail } from './document.service';
 
-/** Upload a bid PDF, watch it being read, and look at the text each page gave. */
+/** Upload a bid PDF, watch it being read, and open it for review. */
 @Component({
   selector: 'app-documents',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: './documents.html',
   styleUrl: './documents.css',
 })
@@ -14,10 +15,9 @@ export class Documents implements OnInit {
   private timer?: ReturnType<typeof setTimeout>;
 
   protected readonly documents = signal<DocumentSummary[]>([]);
-  protected readonly selected = signal<DocumentDetail | null>(null);
-  protected readonly page = signal(1);
   protected readonly error = signal<string | null>(null);
   protected readonly uploading = signal(false);
+  protected readonly pill = { READY: 'pill-ok', INGESTING: 'pill-warn', FAILED: 'pill-block' } as const;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
@@ -60,20 +60,5 @@ export class Documents implements OnInit {
         this.error.set(problemDetail(e));
       },
     });
-  }
-
-  protected open(document: DocumentSummary): void {
-    this.error.set(null);
-    this.api.get(document.id).subscribe({
-      next: (detail) => {
-        this.selected.set(detail);
-        this.page.set(1);
-      },
-      error: (e) => this.error.set(problemDetail(e)),
-    });
-  }
-
-  protected currentPage() {
-    return this.selected()?.pages.find((p) => p.page === this.page()) ?? null;
   }
 }

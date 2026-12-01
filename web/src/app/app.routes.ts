@@ -1,4 +1,9 @@
 import { Routes } from '@angular/router';
-import { Documents } from './documents/documents';
+import { Home } from './home/home';
 
-export const routes: Routes = [{ path: '', component: Documents }];
+export const routes: Routes = [
+  { path: '', component: Home },
+  // Loaded on demand: the review screen is most of the app's code.
+  { path: 'documents/:id', loadComponent: () => import('./review/review').then((m) => m.Review) },
+  { path: '**', redirectTo: '' },
+];

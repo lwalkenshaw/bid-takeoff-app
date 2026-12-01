@@ -1,0 +1,146 @@
+<nav class="crumbs">
+  <a routerLink="/">Documents</a> <span class="muted">/</span>
+  <span>{{ document()?.filename ?? id() }}</span>
+</nav>
+
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+<div class="workspace">
+  <section class="panel source" aria-label="Source document">
+    @if (document(); as doc) {
+      <app-source-pane [document]="doc" [page]="page()" (pageChange)="onPage($event)" [highlight]="highlight()" />
+    } @else if (!error()) {
+      <p class="muted">Loading the document…</p>
+    }
+  </section>
+
+  <section class="panel work">
+    <div class="panel-head">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab big" role="tab" [class.active]="tab() === 'takeoff'" (click)="tab.set('takeoff')">Takeoff</button>
+        <button type="button" class="tab big" role="tab" [class.active]="tab() === 'ask'" (click)="tab.set('ask')">Ask the document</button>
+      </div>
+      @if (tab() === 'takeoff' && takeoff(); as t) {
+        <div class="head-actions">
+          @if (t.status === 'REVIEW' || t.status === 'FAILED') {
+            <button type="button" class="btn" [disabled]="busy()" (click)="reextract()">Extract again</button>
+          }
+          @if (t.status === 'REVIEW') {
+            <button type="button" class="btn btn-primary" [disabled]="!canApprove() || busy()" (click)="approveTakeoff()">
+              Approve takeoff and send to accounting
+            </button>
+          }
+        </div>
+      }
+    </div>
+
+    <div [hidden]="tab() !== 'ask'">
+      <app-ask-panel [documentId]="id()" [filename]="document()?.filename ?? ''" (show)="show($event)" />
+    </div>
+
+    <div [hidden]="tab() !== 'takeoff'">
+      @if (takeoff(); as t) {
+        @switch (t.status) {
+          @case ('EXTRACTING') {
+            <p class="notice">The model is reading the document. Its items will appear here, each checked against the page.</p>
+          }
+          @case ('FAILED') {
+            <p class="error" role="alert">Extraction failed: {{ t.error }}</p>
+          }
+          @case ('APPROVED') {
+            <p class="summary"><span class="pill pill-ok">approved</span> {{ counts().approved }} line(s) approved, {{ counts().rejected }} rejected. The takeoff is locked.</p>
+            <app-sync-panel [documentId]="id()" />
+          }
+          @default {
+            <p class="summary">
+              {{ counts().total }} items: <strong>{{ counts().open }}</strong> to decide
+              @if (counts().blocked) {
+                (<span class="blocked">{{ counts().blocked }} blocked</span>)
+              }
+              · {{ counts().approved }} approved · {{ counts().rejected }} rejected.
+              @if (!canApprove() && counts().open === 0 && counts().total > 0) {
+                Approve at least one item to send the takeoff.
+              }
+            </p>
+          }
+        }
+
+        @if (t.items.length) {
+          <div class="table-scroll">
+          <table class="items">
+            <thead>
+              <tr>
+                <th>Ref</th>
+                <th>Description</th>
+                <th class="num">Qty</th>
+                <th>Unit</th>
+                <th class="material">Material</th>
+                <th>Checks</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of t.items; track item.id) {
+                <tr class="clickable" tabindex="0" [class.selected]="item.id === selectedId()" [class.alternate]="item.isAlternate"
+                    (click)="select(item)" (keydown.enter)="select(item)">
+                  <td class="mono">{{ item.itemRef ?? '–' }}</td>
+                  <td>
+                    {{ item.description }}
+                    <div class="muted small">{{ item.specSection }}{{ item.isAlternate ? ' · alternate' : '' }}</div>
+                  </td>
+                  <td class="num">{{ item.quantity.toLocaleString('en-US') }}</td>
+                  <td>{{ item.unit }}</td>
+                  <td class="small material">{{ material(item) }}</td>
+                  <td>
+                    @for (flag of item.flags; track flag.code) {
+                      <span class="pill flag" [class]="flag.blocking ? 'pill-block' : 'pill-warn'" [title]="flag.message">{{ flag.code.replaceAll('_', ' ').toLowerCase() }}</span>
+                    } @empty {
+                      <span class="pill pill-ok flag">grounded</span>
+                    }
+                  </td>
+                  <td><span class="pill" [class]="statusPill[item.status]">{{ statusLabel[item.status] }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          </div>
+        } @else if (t.status === 'REVIEW') {
+          <p class="muted">The model found no line items in this document.</p>
+        }
+
+        @if (selected(); as item) {
+          <app-item-editor [item]="item" [editable]="editable()" [busy]="busy()"
+                           (save)="save(item, $event)" (approve)="approveItem(item, $event)" (reject)="rejectItem(item, $event)" />
+        } @else if (t.items.length) {
+          <p class="muted small hint">Select an item to see where it came from and to correct, approve or reject it.</p>
+        }
+
+        @if (t.extraction; as run) {
+          @if (run.notes.length) {
+            <h3>Notes from the model</h3>
+            <ul class="notes">
+              @for (note of run.notes; track $index) {
+                <li>{{ note }}</li>
+              }
+            </ul>
+          }
+          @if (run.rejected.length) {
+            <h3>Discarded by the checks</h3>
+            <ul class="notes">
+              @for (rejected of run.rejected; track $index) {
+                <li>{{ rejected.reasons.join('; ') }}</li>
+              }
+            </ul>
+          }
+          <p class="muted small">Extracted by {{ run.provider }} · {{ run.model }} · {{ run.promptVersion }}</p>
+        }
+      } @else if (waiting()) {
+        <p class="notice">Waiting for extraction to pick this document up…</p>
+      } @else if (!error()) {
+        <p class="muted">Loading the takeoff…</p>
+      }
+    </div>
+  </section>
+</div>

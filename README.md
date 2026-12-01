@@ -177,6 +177,34 @@ flowchart LR
 - **Edits are an audit trail.** A correction keeps the model's value, who changed it and why.
   Approving a takeoff writes `takeoff.approved` to the outbox in the same transaction, and locks it.
 
+## Evals
+
+Three evals run on every build, against hand-checked expectations for the sample documents. Their
+reports are kept in [`evals/`](evals) and published in each CI run's summary.
+
+| Eval | What it measures | Result |
+|---|---|---|
+| [Extraction](evals/extraction.md) | Items against a golden takeoff. A wrong item that no check flags is a "silent error" and must not exist. | Recall 78%, precision 100%, 0 silent errors. The two misses are scan rows too damaged to read, which the model left out instead of guessing. |
+| [Search](evals/search.md) | Is the right passage in the top 3? 14 keyword questions and 9 paraphrases that avoid the document's words. | Keyword questions: 100% with or without vectors. Paraphrases: 0% by keyword, 78% hybrid. |
+| [Answers](evals/answers.md) | Right answer, with a verified quote from the right passage; or a refusal when the document has no answer. | 8 of 8, 0 wrong answers returned as answered. |
+
+Extraction and answers are each run a second time on **seeded mistakes**: hand-written model output
+with an invented item, a guessed quantity, a changed number, an invented quote. That run scores the
+checks, not the model, and every mistake must be blocked. All are.
+
+What the numbers do and do not show:
+
+- The extraction responses are real Claude output, recorded. The answer responses are hand-written
+  and say so; they prove retrieval and verification, not answer quality. Record real ones with
+  `LLM_MODE=record` and an API key.
+- Search runs the real embedding model against a real pgvector, so the hybrid figure is measured,
+  not assumed. The model is small (all-MiniLM-L6-v2): it misses 2 of 9 paraphrases.
+- Two documents is a demonstration of the method, not a benchmark.
+
+The evals are tests (`ExtractionEvalTest`, `EvalTest` in search), so a change that costs recall or
+lets a wrong item through fails the build. After a deliberate change, `mvn verify` then
+`./scripts/update-eval-reports.sh` refreshes the committed reports.
+
 ## Tests
 
 ```bash
@@ -198,10 +226,12 @@ installed.
 
 ## Roadmap
 
+Everything planned is done.
+
 - [x] Gateway, registry, four service shells, Keycloak login, Angular shell, full compose stack
 - [x] Ingestion: upload, text layer, OCR for scans, `document.ingested` through a transactional outbox
 - [x] Extraction: Claude through Spring AI, with quote, quantity and unit checks in code, and a review API
 - [x] Search: passages, BM25, embeddings in pgvector, rank fusion, grounded answers
 - [x] Sync: idempotent posting with retries, signed webhooks
 - [x] Review UI: source pane, item editor, approvals, ask the document, sync status
-- [ ] Evals and recorded model fixtures, so CI needs no API key
+- [x] Evals and recorded model fixtures, so CI needs no API key

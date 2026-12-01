@@ -34,10 +34,26 @@ jobs:
       # The PDF reader tests run against the real binaries; they skip where these are missing.
       - name: Install PDF and OCR tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr
-      - name: Compile and test
+      - name: Compile, test and run the evals
+        env:
+          # The search eval must measure hybrid retrieval here, not quietly fall back to keywords.
+          EVAL_REQUIRE_HYBRID: "true"
         run: |
           set -o pipefail
           mvn -B -ntp verify 2>&1 | tee backend.log
+      - name: Publish the eval reports
+        if: always()
+        run: |
+          for report in services/*/target/eval-reports/*.md; do
+            [ -f "$report" ] && { cat "$report"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-reports
+          path: services/*/target/eval-reports/*.md
+          if-no-files-found: ignore
       - name: Report failure
         if: failure()
         run: ./scripts/ci-report.sh "backend (mvn verify)" backend.log
